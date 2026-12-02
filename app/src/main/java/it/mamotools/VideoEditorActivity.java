@@ -67,7 +67,7 @@ public class VideoEditorActivity extends Activity {
 
     private static final int REQ_VIDEO = 51;
     private static final int REQ_SOUND = 52;
-    private static final int REQ_CLIP = 53, REQ_CLIP_SND = 54;
+    private static final int REQ_CLIP = 53, REQ_CLIP_SND = 54, REQ_IMG = 55;
     private java.util.function.Consumer<Uri> clipSndCb;
     private static final int PROXY_SIDE = 960;
     private static final int MATCH = ViewGroup.LayoutParams.MATCH_PARENT;
@@ -143,10 +143,22 @@ public class VideoEditorActivity extends Activity {
     private static final class Piece {
         VideoComposer.Seg s;
         String name;
+        String tag = "";        // etichetta scelta dall'utente (mostrata al posto del nome)
+        String img;             // se non nulla la clip e' un'immagine: uri dell'immagine originale
 
         Piece(VideoComposer.Seg s, String name) {
             this.s = s;
             this.name = name;
+        }
+
+        Piece meta(Piece o) {
+            this.tag = o.tag;
+            this.img = o.img;
+            return this;
+        }
+
+        boolean isImage() {
+            return img != null;
         }
     }
 
@@ -183,6 +195,7 @@ public class VideoEditorActivity extends Activity {
             C_ACCENT = 0xFF4DD0E1, C_DANGER = 0xFFFF6B6B, C_TEXT = 0xFFECEFF4, C_DIM = 0xFF9AA3B2;
 
     private TextView pickTitle, pickSub;
+    private LinearLayout emptyBox;
 
     // ------------------------------------------------------------------ layout orizzontale
     // In verticale tutto scorre in una colonna. In orizzontale anteprima, comandi di riproduzione e
@@ -302,6 +315,34 @@ public class VideoEditorActivity extends Activity {
         pickCard.addView(pt, new LinearLayout.LayoutParams(0, WRAP, 1f));
         pickCard.addView(text("›", 28, R.color.text_dim, false));
         root.addView(pickCard, lp(MATCH, WRAP, 0, 0));
+
+        // ---- progetto vuoto
+        LinearLayout newCard = card();
+        newCard.setOrientation(LinearLayout.HORIZONTAL);
+        newCard.setGravity(Gravity.CENTER_VERTICAL);
+        newCard.setClickable(true);
+        newCard.setOnClickListener(v -> newEmptyProject());
+        TextView nic = text("＋", 26, R.color.accent, true);
+        nic.setGravity(Gravity.CENTER);
+        nic.setBackground(round(C_BG, 100));
+        newCard.addView(nic, new LinearLayout.LayoutParams(dp(52), dp(52)));
+        LinearLayout nt = new LinearLayout(this);
+        nt.setOrientation(LinearLayout.VERTICAL);
+        nt.setPadding(dp(14), 0, dp(8), 0);
+        nt.addView(text("Nuovo progetto vuoto", 17, R.color.text, true));
+        nt.addView(text("Parti da zero con video e immagini", 13, R.color.text_dim, false));
+        newCard.addView(nt, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        newCard.addView(text("›", 28, R.color.text_dim, false));
+        root.addView(newCard, lp(MATCH, WRAP, 0, 10));
+
+        emptyBox = card();
+        emptyBox.setVisibility(View.GONE);
+        emptyBox.addView(sectionTitle("Progetto vuoto"));
+        emptyBox.addView(text("Aggiungi la prima clip: un video oppure un'immagine. Poi potrai inserirne altre "
+                + "nel punto che vuoi della timeline.", 13, R.color.text_dim, false));
+        emptyBox.addView(btn("🎬  Aggiungi un video", C_CARD2, C_ACCENT, v -> pickVideo()), lp(MATCH, dp(50), 0, 12));
+        emptyBox.addView(btn("🖼  Aggiungi un'immagine", C_CARD2, C_ACCENT, v -> pickImage()), lp(MATCH, dp(50), 0, 8));
+        root.addView(emptyBox, lp(MATCH, WRAP, 0, 10));
 
         editorBox = new LinearLayout(this);
         editorBox.setOrientation(LinearLayout.VERTICAL);
@@ -996,6 +1037,76 @@ public class VideoEditorActivity extends Activity {
 
     // ------------------------------------------------------------------------ scelta file
 
+    /** Azzera l'editor e mostra la scelta della prima clip (video o immagine). */
+    private void newEmptyProject() {
+        if (busy) {
+            return;
+        }
+        if (videoUri != null) {
+            final android.app.Dialog d = new android.app.Dialog(this);
+            d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setBackground(round(C_CARD, 20));
+            box.setPadding(dp(20), dp(20), dp(20), dp(16));
+            box.addView(text("Nuovo progetto vuoto", 18, R.color.text, true));
+            box.addView(text("Il progetto aperto viene chiuso. Le modifiche sono gia' salvate in automatico.", 13,
+                    R.color.text_dim, false), lp(MATCH, WRAP, 0, 8));
+            LinearLayout br = new LinearLayout(this);
+            br.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(0, dp(46), 0, 0, 1f));
+            br.addView(btn("Continua", C_ACCENT, Color.BLACK, v -> {
+                d.dismiss();
+                resetToEmpty();
+            }), lp(0, dp(46), 6, 0, 1f));
+            box.addView(br, lp(MATCH, WRAP, 0, 14));
+            d.setContentView(box);
+            android.view.Window w = d.getWindow();
+            if (w != null) {
+                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+                w.setDimAmount(0.6f);
+                w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.88f), WRAP);
+            }
+            d.show();
+            return;
+        }
+        resetToEmpty();
+    }
+
+    private void resetToEmpty() {
+        autoOk = false;
+        handler.removeCallbacks(ticker);
+        soundPause();
+        try {
+            videoView.pause();
+        } catch (Exception ignored) {
+        }
+        rebuildGen++;
+        videoUri = null;
+        origUri = null;
+        videoName = null;
+        resultUri = null;
+        projectId = null;
+        projectTitle = null;
+        durMs = 0;
+        origDurMs = 0;
+        pieces.clear();
+        cuts.clear();
+        fxItems.clear();
+        refreshFx();
+        markA = markB = -1;
+        if (compFile != null) {
+            //noinspection ResultOfMethodCallIgnored
+            compFile.delete();
+            compFile = null;
+        }
+        editLoadBox.setVisibility(View.GONE);
+        editorBox.setVisibility(View.GONE);
+        emptyBox.setVisibility(View.VISIBLE);
+        pickTitle.setText("Scegli un video");
+        pickSub.setText("Dalla Galleria o dai file");
+        syncLand();
+    }
+
     private void pickVideo() {
         if (busy) {
             return;
@@ -1035,6 +1146,8 @@ public class VideoEditorActivity extends Activity {
             loadVideo(uri);
         } else if (req == REQ_SOUND) {
             loadSound(uri);
+        } else if (req == REQ_IMG) {
+            imageDialog(uri);
         } else if (req == REQ_CLIP) {
             addClip(uri);
         } else if (req == REQ_CLIP_SND) {
@@ -1143,6 +1256,12 @@ public class VideoEditorActivity extends Activity {
                 p.put("uri", pc.s.uri.toString());
                 ProjStore.keep(this, pc.s.uri);
                 p.put("name", pc.name);
+                if (!pc.tag.isEmpty()) {
+                    p.put("tag", pc.tag);
+                }
+                if (pc.img != null) {
+                    p.put("img", pc.img);
+                }
                 p.put("startUs", pc.s.startUs);
                 p.put("endUs", pc.s.endUs);
                 p.put("trans", pc.s.trans);
@@ -1456,7 +1575,11 @@ public class VideoEditorActivity extends Activity {
                         clipSndLost = true;
                     }
                 }
-                pieces.add(new Piece(sg, p.optString("name", "")));
+                Piece lp0 = new Piece(sg, p.optString("name", ""));
+                lp0.tag = p.optString("tag", "");
+                String im0 = p.optString("img", "");
+                lp0.img = im0.isEmpty() ? null : im0;
+                pieces.add(lp0);
             }
             if (clipSndLost) {
                 Toast.makeText(this, "L'audio di una o piu' clip non e' piu' disponibile.", Toast.LENGTH_LONG).show();
@@ -1487,6 +1610,176 @@ public class VideoEditorActivity extends Activity {
         if (busy || videoUri == null) {
             return;
         }
+        chooseKind("Aggiungi nel punto del cursore");
+    }
+
+    /** Scelta fra video e immagine, usata sia dal progetto vuoto sia dal pulsante "Aggiungi clip". */
+    private void chooseKind(String title) {
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(C_CARD, 20));
+        box.setPadding(dp(20), dp(20), dp(20), dp(16));
+        box.addView(text(title, 18, R.color.text, true));
+        box.addView(text("Che cosa vuoi inserire?", 13, R.color.text_dim, false), lp(MATCH, WRAP, 0, 2));
+        box.addView(btn("🎬  Video", C_CARD2, C_ACCENT, v -> {
+            d.dismiss();
+            if (videoUri == null) {
+                pickVideo();
+            } else {
+                pickVideoClip();
+            }
+        }), lp(MATCH, dp(52), 0, 14));
+        box.addView(btn("🖼  Immagine", C_CARD2, C_ACCENT, v -> {
+            d.dismiss();
+            pickImage();
+        }), lp(MATCH, dp(52), 0, 8));
+        box.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(MATCH, dp(46), 0, 8));
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.setDimAmount(0.6f);
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.88f), WRAP);
+        }
+        d.show();
+    }
+
+    private void pickImage() {
+        if (busy) {
+            return;
+        }
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        try {
+            startActivityForResult(i, REQ_IMG);
+        } catch (Exception e) {
+            Toast.makeText(this, "Impossibile aprire il selettore di file.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    /** Dopo la scelta della foto: quanti secondi deve restare in video. */
+    private void imageDialog(final Uri uri) {
+        final String nm = queryName(uri);
+        final long maxMs = ImageVideo.MAX_SEC * 1000L;
+        final long[] sec2 = {10};      // mezzi secondi
+        final android.app.Dialog d = new android.app.Dialog(this);
+        d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(round(C_CARD, 20));
+        box.setPadding(dp(20), dp(20), dp(20), dp(16));
+        box.addView(text("Immagine nel video", 18, R.color.text, true));
+        TextView sub = text(nm, 12, R.color.text_dim, false);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
+        box.addView(sub);
+        box.addView(text("Per quanti secondi deve restare visibile?", 13, R.color.text_dim, false), lp(MATCH, WRAP, 0, 14));
+        final TextView secT = text("", 26, R.color.accent, true);
+        secT.setGravity(Gravity.CENTER);
+        box.addView(secT, lp(MATCH, WRAP, 0, 6));
+        SeekBar sb = seek(new SimpleSeek() {
+            @Override
+            public void onProgressChanged(SeekBar s, int p, boolean user) {
+                sec2[0] = p + 1;
+                secT.setText(String.format(Locale.US, "%.1f s", sec2[0] / 2f));
+            }
+        });
+        sb.setMax(ImageVideo.MAX_SEC * 2 - 1);
+        sb.setProgress(9);
+        secT.setText("5.0 s");
+        sec2[0] = 10;
+        box.addView(sb, new LinearLayout.LayoutParams(MATCH, WRAP));
+        LinearLayout ends = new LinearLayout(this);
+        TextView e1 = text("0.5 s", 11, R.color.text_dim, false);
+        TextView e2 = text(ImageVideo.MAX_SEC + " s", 11, R.color.text_dim, false);
+        e2.setGravity(Gravity.END);
+        ends.addView(e1, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        ends.addView(e2, new LinearLayout.LayoutParams(0, WRAP, 1f));
+        box.addView(ends, new LinearLayout.LayoutParams(MATCH, WRAP));
+        String where = videoUri == null ? "Sara' la prima clip del progetto."
+                : "Verra' inserita nel punto del cursore (" + fmt(timeline.pos) + ").";
+        box.addView(text(where + " Poi puoi cambiarne la durata da \"Modifica clip\".", 12, R.color.text_dim, false),
+                lp(MATCH, WRAP, 0, 12));
+        LinearLayout br = new LinearLayout(this);
+        br.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(0, dp(46), 0, 0, 1f));
+        br.addView(btn("Inserisci", C_ACCENT, Color.BLACK, v -> {
+            d.dismiss();
+            addImage(uri, nm, Math.min(maxMs, sec2[0] * 500L));
+        }), lp(0, dp(46), 6, 0, 1f));
+        box.addView(br, lp(MATCH, WRAP, 0, 14));
+        d.setContentView(box);
+        android.view.Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            w.setDimAmount(0.6f);
+            w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.92f), WRAP);
+        }
+        d.show();
+    }
+
+    /** Trasforma la foto in una clip video e la mette nel progetto. */
+    private void addImage(final Uri uri, final String name, final long useMs) {
+        if (busy) {
+            return;
+        }
+        final boolean first = videoUri == null;
+        final int[] dim;
+        if (!first && origVw > 0 && origVh > 0) {
+            dim = ImageVideo.fit(origVw, origVh, 1280);
+        } else {
+            int[] is = ImageVideo.imageSize(this, uri);
+            dim = ImageVideo.fit(is[0], is[1], 1280);
+        }
+        final android.app.Dialog wait = new android.app.Dialog(this);
+        wait.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
+        Ui.Loading ld = new Ui.Loading(this, "Preparo l'immagine...");
+        ld.setBackground(round(C_CARD, 20));
+        ld.setPadding(dp(24), dp(24), dp(24), dp(24));
+        wait.setContentView(ld);
+        wait.setCancelable(false);
+        android.view.Window ww = wait.getWindow();
+        if (ww != null) {
+            ww.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        }
+        wait.show();
+        new Thread(() -> {
+            File f = null;
+            String err = null;
+            try {
+                f = ImageVideo.make(this, uri, dim[0], dim[1]);
+            } catch (Exception e) {
+                err = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+            }
+            final File ff = f;
+            final String fe = err;
+            runOnUiThread(() -> {
+                try {
+                    wait.dismiss();
+                } catch (Exception ignored) {
+                }
+                if (isFinishing()) {
+                    return;
+                }
+                if (ff == null) {
+                    Ui.infoDialog(this, "Immagine non inserita", "Non riesco a trasformare questa immagine in clip"
+                            + (fe != null ? ": " + fe : "."));
+                    return;
+                }
+                if (first) {
+                    projectId = null;
+                    projectTitle = null;
+                    loadVideo(Uri.fromFile(ff), name, uri.toString(), useMs);
+                } else if (videoUri != null) {
+                    insertPiece(Uri.fromFile(ff), ImageVideo.MAX_SEC * 1000L, name, uri.toString(), useMs);
+                }
+            });
+        }).start();
+    }
+
+    private void pickVideoClip() {
         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
         i.addCategory(Intent.CATEGORY_OPENABLE);
         i.setType("video/*");
@@ -1524,7 +1817,7 @@ public class VideoEditorActivity extends Activity {
     private Snap snap() {
         Snap sn = new Snap();
         for (Piece pc : pieces) {
-            sn.pieces.add(new Piece(pc.s.copy(), pc.name));
+            sn.pieces.add(new Piece(pc.s.copy(), pc.name).meta(pc));
         }
         for (long[] c : cuts) {
             sn.cuts.add(c.clone());
@@ -1563,6 +1856,14 @@ public class VideoEditorActivity extends Activity {
         long dMs = durationOf(uri);
         if (dMs <= 0) {
             Toast.makeText(this, "Questo video non sembra leggibile dal telefono.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        insertPiece(uri, dMs, queryName(uri), null, dMs);
+    }
+
+    /** Inserisce nel punto del cursore una clip (video, oppure immagine gia' trasformata in video) lunga lenMs. */
+    private void insertPiece(Uri uri, long dMs, String name, String img, long useMs) {
+        if (busy || videoUri == null) {
             return;
         }
         Snap sn = snap();
@@ -1611,12 +1912,14 @@ public class VideoEditorActivity extends Activity {
                 pk.s.sndFadeOutUs = 0;
             }
             pk.s.endUs = pk.s.startUs + off;
-            pieces.add(k + 1, new Piece(s2, pk.name));
+            pieces.add(k + 1, new Piece(s2, pk.name).meta(pk));
             at = k + 1;
             insAtUs = cum + trK + off;
         }
-        long lenUs = dMs * 1000;
-        pieces.add(at, new Piece(new VideoComposer.Seg(uri, 0, lenUs), queryName(uri)));
+        long lenUs = useMs * 1000;
+        Piece np = new Piece(new VideoComposer.Seg(uri, 0, lenUs), name);
+        np.img = img;
+        pieces.add(at, np);
         remapInsert(insAtUs / 1000, lenUs / 1000);
         rebuild(insAtUs / 1000, sn);
     }
@@ -1985,12 +2288,13 @@ public class VideoEditorActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(round(C_CARD2, 12));
             row.setPadding(dp(12), dp(8), dp(4), dp(8));
-            TextView ic = text("🎞", 18, R.color.accent, true);
+            TextView ic = text(pc.isImage() ? "🖼" : "🎞", 18, R.color.accent, true);
             ic.setGravity(Gravity.CENTER);
             row.addView(ic, new LinearLayout.LayoutParams(dp(30), WRAP));
             LinearLayout tx = new LinearLayout(this);
             tx.setOrientation(LinearLayout.VERTICAL);
-            TextView nm = text((sg.uri.equals(origUri) ? "Video" : "Clip") + " · " + pc.name, 14,
+            String kind = pc.isImage() ? "Immagine" : (sg.uri.equals(origUri) ? "Video" : "Clip");
+            TextView nm = text(!pc.tag.isEmpty() ? pc.tag : kind + " · " + pc.name, 14,
                     R.color.text, true);
             nm.setSingleLine(true);
             nm.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
@@ -2343,10 +2647,61 @@ public class VideoEditorActivity extends Activity {
         sv.addView(body, new ViewGroup.LayoutParams(MATCH, WRAP));
         box.addView(sv, new LinearLayout.LayoutParams(MATCH, 0, 1f));
 
+        final boolean isImg = pieces.get(idx).isImage();
+        final long[] durUs = {sg.endUs - sg.startUs};
+        final TextView[] durT = new TextView[1];
+
+        // ---- etichetta: sostituisce il nome nell'elenco delle clip
+        LinearLayout secT = section(body, "Etichetta");
+        final EditText tagEt = new EditText(this);
+        tagEt.setSingleLine(true);
+        tagEt.setTextColor(C_TEXT);
+        tagEt.setHintTextColor(C_DIM);
+        tagEt.setTextSize(15);
+        tagEt.setHint("es. Intro, Interviste, Finale");
+        tagEt.setText(pieces.get(idx).tag);
+        tagEt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(40)});
+        tagEt.setBackground(round(C_BG, 12));
+        tagEt.setPadding(dp(12), dp(10), dp(12), dp(10));
+        secT.addView(tagEt, new LinearLayout.LayoutParams(MATCH, WRAP));
+        secT.addView(text("Se la imposti, compare nell'elenco al posto del nome del file.", 11, R.color.text_dim,
+                false), lp(MATCH, WRAP, 0, 6));
+
+        // ---- durata (solo immagini)
+        if (isImg) {
+            LinearLayout secD = section(body, "Durata dell'immagine");
+            durT[0] = text("", 22, R.color.accent, true);
+            durT[0].setGravity(Gravity.CENTER);
+            secD.addView(durT[0], new LinearLayout.LayoutParams(MATCH, WRAP));
+            long fileUs = durationOf(sg.uri) * 1000;
+            long maxUs = Math.max(500000L, Math.min(ImageVideo.MAX_SEC * 1000000L, fileUs - sg.startUs));
+            final int dSteps = (int) Math.max(1, maxUs / 500000L - 1);
+            SeekBar durB = seek(new SimpleSeek() {
+                @Override
+                public void onProgressChanged(SeekBar sb, int p, boolean user) {
+                    if (!user) {
+                        return;
+                    }
+                    durUs[0] = (p + 1) * 500000L;
+                    if (upd[0] != null) {
+                        upd[0].run();
+                    }
+                }
+            });
+            durB.setMax(dSteps);
+            durB.setProgress((int) Math.max(0, Math.min(dSteps, durUs[0] / 500000L - 1)));
+            secD.addView(durB, new LinearLayout.LayoutParams(MATCH, WRAP));
+            secD.addView(text("Da 0.5 a " + String.format(Locale.US, "%.0f", maxUs / 1e6)
+                    + " secondi. Le clip dopo questa si spostano di conseguenza.", 11, R.color.text_dim, false));
+        }
+
         final TextView sumText = text("", 13, R.color.accent, true);
 
         // ---- velocita': slider a scatti
         LinearLayout secV = section(body, "Velocita'");
+        if (isImg) {
+            secV.setVisibility(View.GONE);
+        }
         final TextView speedText = text("", 22, R.color.accent, true);
         speedText.setGravity(Gravity.CENTER);
         secV.addView(speedText, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -2433,7 +2788,7 @@ public class VideoEditorActivity extends Activity {
         }
 
         // ---- orientamento e direzione
-        LinearLayout secO = section(body, "Orientamento e direzione");
+        LinearLayout secO = section(body, isImg ? "Orientamento" : "Orientamento e direzione");
         final TextView rotText = text("", 12, R.color.text_dim, false);
         secO.addView(rotText);
         final TextView rotL = optChip( "↶  90° sinistra"), rotR = optChip( "90° destra  ↷");
@@ -2481,6 +2836,9 @@ public class VideoEditorActivity extends Activity {
         dr.addView(dirF, lp(0, dp(Ui.H_CHIP), 0, 0, 1f));
         dr.addView(dirB, lp(0, dp(Ui.H_CHIP), 6, 0, 1f));
         secO.addView(dr, lp(MATCH, WRAP, 0, 6));
+        if (isImg) {
+            dr.setVisibility(View.GONE);    // reverse non ha senso su un'immagine ferma
+        }
 
         // ---- aspetto: griglia a due colonne, ogni voce con un pallino del colore
         LinearLayout secA = section(body, "Aspetto");
@@ -2543,6 +2901,9 @@ public class VideoEditorActivity extends Activity {
         LinearLayout secS = section(body, "Audio");
         final TextView volText = text("", 14, R.color.text, false);
         secS.addView(volText);
+        if (isImg) {
+            volText.setVisibility(View.GONE);   // l'immagine non ha audio proprio
+        }
         final SeekBar volBar = seek(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar sb, int p, boolean user) {
@@ -2555,6 +2916,9 @@ public class VideoEditorActivity extends Activity {
         volBar.setMax(20);
         volBar.setProgress(Math.round(sg.vol * 10));
         secS.addView(volBar, new LinearLayout.LayoutParams(MATCH, WRAP));
+        if (isImg) {
+            volBar.setVisibility(View.GONE);
+        }
 
         // colonna sonora della sola clip
         TextView sTitle = text("Colonna sonora della clip", 13, R.color.text_dim, true);
@@ -2760,6 +3124,10 @@ public class VideoEditorActivity extends Activity {
                 + "da elaborare perche' legge un fotogramma alla volta. Gli effetti e i testi che hai gia' messo "
                 + "restano agli stessi istanti del video.", 11, R.color.text_dim, false);
         body.addView(hint, lp(MATCH, WRAP, 0, 8));
+        if (isImg) {
+            hint.setText("Un'immagine non ha audio proprio: puoi pero' darle una colonna sonora. Gli effetti e i "
+                    + "testi che hai gia' messo restano agli stessi istanti del video.");
+        }
 
         upd[0] = () -> {
             speedText.setText(speedLabel(speed[0]) + (speed[0] < 1f ? "  rallentatore" : speed[0] > 1f ? "  accelerato" : "  normale"));
@@ -2783,6 +3151,10 @@ public class VideoEditorActivity extends Activity {
                     + (srcLen - rng[1]) / (double) sg.speed)
                     : Math.round(srcLen / (double) speed[0]);
             newB = Math.max(1, newB);
+            if (isImg) {
+                newB = durUs[0];
+                durT[0].setText(String.format(Locale.US, "%.1f s", durUs[0] / 1e6));
+            }
             sumText.setText("Durata della clip: " + fmt(oldB / 1000) + " → " + fmt(newB / 1000));
             if (rBar[0] != null) {
                 long cumB = 0;
@@ -2850,6 +3222,8 @@ public class VideoEditorActivity extends Activity {
         br.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(0, dp(46), 6, 0, 1f));
         br.addView(btn("Applica", C_ACCENT, Color.BLACK, v -> {
             d.dismiss();
+            pieces.get(idx).tag = tagEt.getText().toString().trim();
+            pendingDurUs = isImg ? durUs[0] : -1;
             sg.snd = snd[0];
             sg.sndDurUs = sndDur[0];
             sg.sndStartUs = sndStart[0];
@@ -2891,6 +3265,7 @@ public class VideoEditorActivity extends Activity {
         }
         final VideoComposer.Seg sg = pieces.get(idx).s;
         final String name = pieces.get(idx).name;
+        final Piece origPc = pieces.get(idx);
         Snap sn = snap();
         long cum = 0;
         for (int i = 0; i < idx; i++) {
@@ -2958,7 +3333,7 @@ public class VideoEditorActivity extends Activity {
                 p.sndFadeOutUs = i == ln.length - 1 ? sg.sndFadeOutUs : 0;
             }
             acc += ln[i];
-            parts.add(new Piece(p, name));
+            parts.add(new Piece(p, name).meta(origPc));
         }
         long newLen = 0;
         for (int i = 0; i < parts.size(); i++) {
@@ -3001,13 +3376,18 @@ public class VideoEditorActivity extends Activity {
         rebuild(cum / 1000, sn);
     }
 
+    private long pendingDurUs = -1;   // nuova durata di una clip immagine (applicata da setClipMods)
+
     private void setClipMods(int idx, float speed, boolean reverse, float vol, boolean mh, boolean mv, int look,
                              int rot, float[] zoom) {
         if (busy || idx < 0 || idx >= pieces.size()) {
             return;
         }
         VideoComposer.Seg sg = pieces.get(idx).s;
-        if (sg.speed == speed && sg.reverse == reverse && sg.vol == vol && sg.mirH == mh && sg.mirV == mv
+        final long newDur = pendingDurUs;
+        pendingDurUs = -1;
+        final boolean durCh = newDur > 0 && newDur != sg.endUs - sg.startUs;
+        if (!durCh && sg.speed == speed && sg.reverse == reverse && sg.vol == vol && sg.mirH == mh && sg.mirV == mv
                 && sg.look == look && sg.rot == rot && java.util.Arrays.equals(sg.zoom, zoom)) {
             return;
         }
@@ -3025,6 +3405,9 @@ public class VideoEditorActivity extends Activity {
         sg.look = look;
         sg.rot = rot;
         sg.zoom = zoom.clone();
+        if (durCh) {
+            sg.endUs = sg.startUs + newDur;
+        }
         long newLen = VideoComposer.lengthUs(sg, idx == 0);
         if (newLen != oldLen) {
             remapScale(cum, oldLen, newLen);
@@ -3650,8 +4033,13 @@ public class VideoEditorActivity extends Activity {
     }
 
     private void loadVideo(Uri uri) {
+        loadVideo(uri, null, null, 0);
+    }
+
+    /** Se imgSrc non e' nullo il "video" e' una foto trasformata in clip, usata solo per firstLenMs. */
+    private void loadVideo(Uri uri, String imgName, String imgSrc, long firstLenMs) {
         videoUri = uri;
-        videoName = queryName(uri);
+        videoName = imgName != null ? imgName : queryName(uri);
         resultUri = null;
         openBtn.setVisibility(View.GONE);
         status.setText("");
@@ -3697,17 +4085,23 @@ public class VideoEditorActivity extends Activity {
         origUri = uri;
         autoOk = true;
         origDurMs = durMs;
+        if (imgSrc != null && firstLenMs > 0 && firstLenMs < durMs) {
+            durMs = firstLenMs;
+        }
         origVw = baseVw;
         origVh = baseVh;
         rebuildGen++;
         pieces.clear();
-        pieces.add(new Piece(new VideoComposer.Seg(uri, 0, durMs * 1000), videoName));
+        Piece first = new Piece(new VideoComposer.Seg(uri, 0, durMs * 1000), videoName);
+        first.img = imgSrc;
+        pieces.add(first);
         if (compFile != null) {
             //noinspection ResultOfMethodCallIgnored
             compFile.delete();
             compFile = null;
         }
         refreshClips();
+        emptyBox.setVisibility(View.GONE);
         editorBox.setVisibility(View.VISIBLE);
         syncLand();
         timeline.setDuration(durMs);
@@ -3736,6 +4130,10 @@ public class VideoEditorActivity extends Activity {
             });
         }).start();
         status.setText("");
+        if (imgSrc != null && durMs < origDurMs) {
+            // la durata scelta e' piu' corta del file generato: serve il montaggio
+            rebuild(0, snap());
+        }
     }
 
     private void loadSound(Uri uri) {
@@ -4687,9 +5085,10 @@ public class VideoEditorActivity extends Activity {
                     a.sndFadeOutUs = 0;
                     b.sndFadeInUs = 0;
                 }
-                String nm = pieces.get(i).name;
-                pieces.set(i, new Piece(a, nm));
-                pieces.add(i + 1, new Piece(b, nm));
+                Piece opc = pieces.get(i);
+                String nm = opc.name;
+                pieces.set(i, new Piece(a, nm).meta(opc));
+                pieces.add(i + 1, new Piece(b, nm).meta(opc));
                 return;
             }
             cum += len;
