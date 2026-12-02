@@ -10,8 +10,8 @@ android {
         applicationId "it.mamotools"
         minSdk 29             // Android 10+ (salvataggio in Galleria senza permessi di archiviazione)
         targetSdk 33
-        versionCode 99
-        versionName "3.58"
+        versionCode 100
+        versionName "3.59"
     }
 
     signingConfigs {

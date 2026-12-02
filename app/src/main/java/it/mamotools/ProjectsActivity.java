@@ -42,11 +42,16 @@ public abstract class ProjectsActivity extends Activity {
             root.removeViewAt(2);
         }
         Ui.PickCard pick = new Ui.PickCard(this, video() ? "🎬" : "🎧",
-                video() ? "Apri un video" : "Apri un audio",
-                video() ? "Dalla Galleria o dai file" : "MP3, M4A, WAV, OGG… oppure l'audio di un video",
+                video() ? "Nuovo progetto" : "Apri un audio",
+                video() ? "Parti da zero con video e immagini" : "MP3, M4A, WAV, OGG… oppure l'audio di un video",
                 new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {
+                        if (video()) {
+                            startActivity(new Intent(ProjectsActivity.this, VideoEditorActivity.class)
+                                    .putExtra("empty", true));
+                            return;
+                        }
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
                         i.addCategory(Intent.CATEGORY_OPENABLE);
                         if (video()) {
@@ -67,8 +72,8 @@ public abstract class ProjectsActivity extends Activity {
 
         List<ProjStore.Entry> list = store.list();
         if (list.isEmpty()) {
-            TextView e = Ui.text(this, "Nessun progetto ancora.\nApri un file e, quando vuoi, tocca "
-                    + "\"Salva progetto\" per ritrovarlo qui.", 14, Ui.DIM, false);
+            TextView e = Ui.text(this, "Nessun progetto ancora.\n" + (video() ? "Crea un nuovo progetto" : "Apri un file")
+                    + " e, quando vuoi, tocca \"Salva progetto\" per ritrovarlo qui.", 14, Ui.DIM, false);
             e.setGravity(Gravity.CENTER);
             e.setPadding(0, Ui.dp(this, 30), 0, 0);
             root.addView(e, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));

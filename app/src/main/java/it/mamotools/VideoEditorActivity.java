@@ -195,7 +195,7 @@ public class VideoEditorActivity extends Activity {
             C_ACCENT = 0xFF4DD0E1, C_DANGER = 0xFFFF6B6B, C_TEXT = 0xFFECEFF4, C_DIM = 0xFF9AA3B2;
 
     private TextView pickTitle, pickSub;
-    private LinearLayout emptyBox;
+    private LinearLayout emptyBox, pickCardView;
 
     // ------------------------------------------------------------------ layout orizzontale
     // In verticale tutto scorre in una colonna. In orizzontale anteprima, comandi di riproduzione e
@@ -314,27 +314,10 @@ public class VideoEditorActivity extends Activity {
         pt.addView(pickSub);
         pickCard.addView(pt, new LinearLayout.LayoutParams(0, WRAP, 1f));
         pickCard.addView(text("›", 28, R.color.text_dim, false));
+        pickCardView = pickCard;
         root.addView(pickCard, lp(MATCH, WRAP, 0, 0));
 
-        // ---- progetto vuoto
-        LinearLayout newCard = card();
-        newCard.setOrientation(LinearLayout.HORIZONTAL);
-        newCard.setGravity(Gravity.CENTER_VERTICAL);
-        newCard.setClickable(true);
-        newCard.setOnClickListener(v -> newEmptyProject());
-        TextView nic = text("＋", 26, R.color.accent, true);
-        nic.setGravity(Gravity.CENTER);
-        nic.setBackground(round(C_BG, 100));
-        newCard.addView(nic, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        LinearLayout nt = new LinearLayout(this);
-        nt.setOrientation(LinearLayout.VERTICAL);
-        nt.setPadding(dp(14), 0, dp(8), 0);
-        nt.addView(text("Nuovo progetto vuoto", 17, R.color.text, true));
-        nt.addView(text("Parti da zero con video e immagini", 13, R.color.text_dim, false));
-        newCard.addView(nt, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        newCard.addView(text("›", 28, R.color.text_dim, false));
-        root.addView(newCard, lp(MATCH, WRAP, 0, 10));
-
+        // ---- progetto vuoto: scelta della prima clip
         emptyBox = card();
         emptyBox.setVisibility(View.GONE);
         emptyBox.addView(sectionTitle("Progetto vuoto"));
@@ -875,6 +858,9 @@ public class VideoEditorActivity extends Activity {
         Intent in = getIntent();
         if (in != null && in.getStringExtra("project") != null) {
             loadProject(in.getStringExtra("project"));
+        } else if (in != null && in.getBooleanExtra("empty", false)) {
+            pickCardView.setVisibility(View.GONE);
+            emptyBox.setVisibility(View.VISIBLE);
         } else if (in != null && in.getData() != null && Intent.ACTION_VIEW.equals(in.getAction())) {
             Uri d = in.getData();
             String nm = queryName(d);
@@ -1036,76 +1022,6 @@ public class VideoEditorActivity extends Activity {
     }
 
     // ------------------------------------------------------------------------ scelta file
-
-    /** Azzera l'editor e mostra la scelta della prima clip (video o immagine). */
-    private void newEmptyProject() {
-        if (busy) {
-            return;
-        }
-        if (videoUri != null) {
-            final android.app.Dialog d = new android.app.Dialog(this);
-            d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
-            LinearLayout box = new LinearLayout(this);
-            box.setOrientation(LinearLayout.VERTICAL);
-            box.setBackground(round(C_CARD, 20));
-            box.setPadding(dp(20), dp(20), dp(20), dp(16));
-            box.addView(text("Nuovo progetto vuoto", 18, R.color.text, true));
-            box.addView(text("Il progetto aperto viene chiuso. Le modifiche sono gia' salvate in automatico.", 13,
-                    R.color.text_dim, false), lp(MATCH, WRAP, 0, 8));
-            LinearLayout br = new LinearLayout(this);
-            br.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(0, dp(46), 0, 0, 1f));
-            br.addView(btn("Continua", C_ACCENT, Color.BLACK, v -> {
-                d.dismiss();
-                resetToEmpty();
-            }), lp(0, dp(46), 6, 0, 1f));
-            box.addView(br, lp(MATCH, WRAP, 0, 14));
-            d.setContentView(box);
-            android.view.Window w = d.getWindow();
-            if (w != null) {
-                w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-                w.setDimAmount(0.6f);
-                w.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.88f), WRAP);
-            }
-            d.show();
-            return;
-        }
-        resetToEmpty();
-    }
-
-    private void resetToEmpty() {
-        autoOk = false;
-        handler.removeCallbacks(ticker);
-        soundPause();
-        try {
-            videoView.pause();
-        } catch (Exception ignored) {
-        }
-        rebuildGen++;
-        videoUri = null;
-        origUri = null;
-        videoName = null;
-        resultUri = null;
-        projectId = null;
-        projectTitle = null;
-        durMs = 0;
-        origDurMs = 0;
-        pieces.clear();
-        cuts.clear();
-        fxItems.clear();
-        refreshFx();
-        markA = markB = -1;
-        if (compFile != null) {
-            //noinspection ResultOfMethodCallIgnored
-            compFile.delete();
-            compFile = null;
-        }
-        editLoadBox.setVisibility(View.GONE);
-        editorBox.setVisibility(View.GONE);
-        emptyBox.setVisibility(View.VISIBLE);
-        pickTitle.setText("Scegli un video");
-        pickSub.setText("Dalla Galleria o dai file");
-        syncLand();
-    }
 
     private void pickVideo() {
         if (busy) {
@@ -1737,12 +1653,14 @@ public class VideoEditorActivity extends Activity {
         wait.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         Ui.Loading ld = new Ui.Loading(this, "Preparo l'immagine...");
         ld.setBackground(round(C_CARD, 20));
-        ld.setPadding(dp(24), dp(24), dp(24), dp(24));
+        ld.setPadding(dp(28), dp(24), dp(28), dp(22));
         wait.setContentView(ld);
         wait.setCancelable(false);
         android.view.Window ww = wait.getWindow();
         if (ww != null) {
             ww.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+            ww.setDimAmount(0.6f);
+            ww.setLayout((int) (getResources().getDisplayMetrics().widthPixels * 0.78f), WRAP);
         }
         wait.show();
         new Thread(() -> {
@@ -2652,7 +2570,7 @@ public class VideoEditorActivity extends Activity {
         final TextView[] durT = new TextView[1];
 
         // ---- etichetta: sostituisce il nome nell'elenco delle clip
-        LinearLayout secT = section(body, "Etichetta");
+        LinearLayout secT = section(body, "Tag");
         final EditText tagEt = new EditText(this);
         tagEt.setSingleLine(true);
         tagEt.setTextColor(C_TEXT);
@@ -4102,6 +4020,7 @@ public class VideoEditorActivity extends Activity {
         }
         refreshClips();
         emptyBox.setVisibility(View.GONE);
+        pickCardView.setVisibility(View.VISIBLE);
         editorBox.setVisibility(View.VISIBLE);
         syncLand();
         timeline.setDuration(durMs);
