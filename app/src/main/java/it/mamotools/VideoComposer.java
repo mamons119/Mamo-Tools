@@ -47,6 +47,7 @@ final class VideoComposer {
         float vol = 1f;              // volume dell'audio della clip (0 = muto)
         boolean mirH = false, mirV = false;
         int look = 0;                // vedi LOOK_NAMES
+        float exposure = 0f;         // esposizione in EV (-2 .. +2), 0 = invariata
         int rot = 0;                 // rotazione extra in passi di 90 gradi, in senso orario (0..3)
         // zoom dinamico durante la clip: {zoom iniziale, zoom finale, punto x, punto y, morbido}
         float[] zoom = {1f, 1f, 0.5f, 0.5f, 1f};
@@ -62,12 +63,12 @@ final class VideoComposer {
         }
 
         boolean isPlain() {
-            return speed == 1f && !reverse && vol == 1f && !mirH && !mirV && look == 0 && rot == 0 && !zoomOn();
+            return speed == 1f && !reverse && vol == 1f && !mirH && !mirV && look == 0 && exposure == 0f && rot == 0 && !zoomOn();
         }
 
         boolean sameMods(Seg o) {
             return speed == o.speed && reverse == o.reverse && vol == o.vol && mirH == o.mirH
-                    && mirV == o.mirV && look == o.look && rot == o.rot
+                    && mirV == o.mirV && look == o.look && exposure == o.exposure && rot == o.rot
                     && java.util.Arrays.equals(zoom, o.zoom);
         }
 
@@ -93,6 +94,7 @@ final class VideoComposer {
             s.mirH = mirH;
             s.mirV = mirV;
             s.look = look;
+            s.exposure = exposure;
             s.rot = rot;
             s.zoom = zoom.clone();
             s.snd = snd;
@@ -218,8 +220,9 @@ final class VideoComposer {
             + "  vTc = (uST * vec4(s.x, 1.0 - s.y, 0.0, 1.0)).xy;\n"
             + "}\n";
 
-    private static final String LOOK_FN = "uniform float uLook;\n"
-            + "vec3 lookFx(vec3 c){\n"
+    private static final String LOOK_FN = "uniform float uLook;\nuniform float uExp;\n"
+            + "vec3 lookFx(vec3 c0){\n"
+            + "  vec3 c = clamp(c0 * uExp, 0.0, 1.0);\n"
             + "  float l = dot(c, vec3(0.299, 0.587, 0.114));\n"
             + "  if (uLook < 0.5) return c;\n"
             + "  if (uLook < 1.5) return vec3(l);\n"
@@ -628,10 +631,11 @@ final class VideoComposer {
             int vPos = GLES20.glGetAttribLocation(progV, "aPos"), vD = GLES20.glGetAttribLocation(progV, "aD");
             int vST = GLES20.glGetUniformLocation(progV, "uST"), vA = GLES20.glGetUniformLocation(progV, "uA"),
                     vB = GLES20.glGetUniformLocation(progV, "uB");
-            int uLookV = GLES20.glGetUniformLocation(progV, "uLook");
+            int uLookV = GLES20.glGetUniformLocation(progV, "uLook"), uExpV = GLES20.glGetUniformLocation(progV, "uExp");
             int progT = program(VS_T, FS_T);
             int tPos = GLES20.glGetAttribLocation(progT, "aPos"), tD = GLES20.glGetAttribLocation(progT, "aD");
-            int tS = GLES20.glGetUniformLocation(progT, "sTex"), tLook = GLES20.glGetUniformLocation(progT, "uLook");
+            int tS = GLES20.glGetUniformLocation(progT, "sTex"), tLook = GLES20.glGetUniformLocation(progT, "uLook"),
+                    tExp = GLES20.glGetUniformLocation(progT, "uExp");
             int[] bmpTex = new int[1];
             GLES20.glGenTextures(1, bmpTex, 0);
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bmpTex[0]);
@@ -839,6 +843,7 @@ final class VideoComposer {
                         GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, bmpTex[0]);
                         GLES20.glUniform1i(tS, 0);
                         GLES20.glUniform1f(tLook, sg.look);
+                        GLES20.glUniform1f(tExp, (float) Math.pow(2.0, sg.exposure));
                         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
                         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
                     } else {
@@ -913,6 +918,7 @@ final class VideoComposer {
                         GLES20.glUniform4f(vA, ua[0], ua[1], ua[2], ua[3]);
                         GLES20.glUniform2f(vB, ub[0], ub[1]);
                         GLES20.glUniform1f(uLookV, sg.look);
+                        GLES20.glUniform1f(uExpV, (float) Math.pow(2.0, sg.exposure));
                         GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
                         GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0);
 
@@ -1152,7 +1158,7 @@ final class VideoComposer {
     /** Tutto cio' che cambia le immagini di un tratto (il volume e la colonna sonora no: sono solo audio). */
     private static String renderSig(Context ctx, Seg s) {
         return s.uri + "|" + srcId(ctx, s.uri) + "|" + s.startUs + "," + s.endUs + "," + s.speed + "," + s.reverse
-                + "," + s.mirH + "," + s.mirV + "," + s.look + "," + s.rot + ","
+                + "," + s.mirH + "," + s.mirV + "," + s.look + "," + s.exposure + "," + s.rot + ","
                 + java.util.Arrays.toString(s.zoom);
     }
 

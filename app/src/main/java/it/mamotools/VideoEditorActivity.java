@@ -1193,6 +1193,9 @@ public class VideoEditorActivity extends Activity {
                 p.put("mirH", pc.s.mirH);
                 p.put("mirV", pc.s.mirV);
                 p.put("look", pc.s.look);
+                if (pc.s.exposure != 0f) {
+                    p.put("exposure", (double) pc.s.exposure);
+                }
                 p.put("rot", pc.s.rot);
                 org.json.JSONArray za = new org.json.JSONArray();
                 for (float f : pc.s.zoom) {
@@ -1468,6 +1471,7 @@ public class VideoEditorActivity extends Activity {
                 sg.mirH = p.optBoolean("mirH", false);
                 sg.mirV = p.optBoolean("mirV", false);
                 sg.look = p.optInt("look", 0);
+                sg.exposure = (float) p.optDouble("exposure", 0);
                 sg.rot = ((p.optInt("rot", 0) % 4) + 4) % 4;
                 org.json.JSONArray za = p.optJSONArray("zoom");
                 if (za != null && za.length() >= 5) {
@@ -2478,6 +2482,10 @@ public class VideoEditorActivity extends Activity {
         if (sg.look != 0) {
             sb.append(sb.length() > 0 ? " · " : "").append(VideoComposer.LOOK_NAMES[sg.look]);
         }
+        if (sg.exposure != 0f) {
+            sb.append(sb.length() > 0 ? " · " : "").append(String.format(Locale.US, "Esposizione %+.1f EV",
+                    sg.exposure));
+        }
         if (sg.zoomOn()) {
             sb.append(sb.length() > 0 ? " · " : "").append(String.format(Locale.US, "Zoom %.1f→%.1f×",
                     sg.zoom[0], sg.zoom[1]));
@@ -2540,6 +2548,7 @@ public class VideoEditorActivity extends Activity {
         final boolean[] rev = {sg.reverse}, mh = {sg.mirH}, mv = {sg.mirV};
         final int[] look = {sg.look}, rot = {sg.rot};
         final float[] vol = {sg.vol};
+        final float[] expo = {sg.exposure};
         final float[] zm = sg.zoom.clone();
         final Uri[] snd = {sg.snd};
         final long[] sndDur = {sg.sndDurUs}, sndStart = {sg.sndStartUs}, sFin = {sg.sndFadeInUs},
@@ -2786,6 +2795,31 @@ public class VideoEditorActivity extends Activity {
         if (lc.length % 2 == 1) {
             lrow.addView(new View(this), lp(0, dp(Ui.H_CHIP), 8, 0, 1f));
         }
+
+        // ---- esposizione
+        LinearLayout secE = section(body, "Esposizione");
+        final TextView expText = text("", 14, R.color.accent, true);
+        expText.setGravity(Gravity.CENTER);
+        secE.addView(expText, new LinearLayout.LayoutParams(MATCH, WRAP));
+        final SeekBar expBar = seek(new SimpleSeek() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean user) {
+                if (!user) {
+                    return;
+                }
+                expo[0] = (p - 20) / 10f;       // -2.0 .. +2.0 EV a passi di 0.1
+                if (Math.abs(expo[0]) < 0.05f) {
+                    expo[0] = 0f;
+                }
+                expText.setText(expLabel(expo[0]));
+            }
+        });
+        expBar.setMax(40);
+        expBar.setProgress(Math.round(expo[0] * 10) + 20);
+        expText.setText(expLabel(expo[0]));
+        secE.addView(expBar, new LinearLayout.LayoutParams(MATCH, WRAP));
+        secE.addView(text("Schiarisce o scurisce la clip. 0 = originale. Si combina con l'aspetto scelto sopra.", 11,
+                R.color.text_dim, false));
 
         // ---- zoom dinamico
         LinearLayout secZ = section(body, "Zoom dinamico");
@@ -3103,6 +3137,9 @@ public class VideoEditorActivity extends Activity {
             mh[0] = false;
             mv[0] = false;
             look[0] = 0;
+            expo[0] = 0f;
+            expBar.setProgress(20);
+            expText.setText(expLabel(0f));
             rot[0] = 0;
             vol[0] = 1f;
             rng[0] = 0;
@@ -3142,6 +3179,7 @@ public class VideoEditorActivity extends Activity {
             d.dismiss();
             pieces.get(idx).tag = tagEt.getText().toString().trim();
             pendingDurUs = isImg ? durUs[0] : -1;
+            pendingExp = expo[0];
             sg.snd = snd[0];
             sg.sndDurUs = sndDur[0];
             sg.sndStartUs = sndStart[0];
@@ -3182,6 +3220,10 @@ public class VideoEditorActivity extends Activity {
             return;
         }
         final VideoComposer.Seg sg = pieces.get(idx).s;
+        if (!Float.isNaN(pendingExp)) {
+            sg.exposure = pendingExp;
+            pendingExp = Float.NaN;
+        }
         final String name = pieces.get(idx).name;
         final Piece origPc = pieces.get(idx);
         Snap sn = snap();
@@ -3294,6 +3336,12 @@ public class VideoEditorActivity extends Activity {
         rebuild(cum / 1000, sn);
     }
 
+    private float pendingExp = Float.NaN;   // nuova esposizione (applicata da setClipMods / splitSpeed)
+
+    private static String expLabel(float e) {
+        return e == 0f ? "Esposizione originale" : String.format(Locale.US, "%+.1f EV", e);
+    }
+
     private long pendingDurUs = -1;   // nuova durata di una clip immagine (applicata da setClipMods)
 
     private void setClipMods(int idx, float speed, boolean reverse, float vol, boolean mh, boolean mv, int look,
@@ -3305,7 +3353,10 @@ public class VideoEditorActivity extends Activity {
         final long newDur = pendingDurUs;
         pendingDurUs = -1;
         final boolean durCh = newDur > 0 && newDur != sg.endUs - sg.startUs;
-        if (!durCh && sg.speed == speed && sg.reverse == reverse && sg.vol == vol && sg.mirH == mh && sg.mirV == mv
+        final boolean expCh = !Float.isNaN(pendingExp) && pendingExp != sg.exposure;
+        final float newExp = pendingExp;
+        pendingExp = Float.NaN;
+        if (!durCh && !expCh && sg.speed == speed && sg.reverse == reverse && sg.vol == vol && sg.mirH == mh && sg.mirV == mv
                 && sg.look == look && sg.rot == rot && java.util.Arrays.equals(sg.zoom, zoom)) {
             return;
         }
@@ -3323,6 +3374,9 @@ public class VideoEditorActivity extends Activity {
         sg.look = look;
         sg.rot = rot;
         sg.zoom = zoom.clone();
+        if (expCh) {
+            sg.exposure = newExp;
+        }
         if (durCh) {
             sg.endUs = sg.startUs + newDur;
         }
