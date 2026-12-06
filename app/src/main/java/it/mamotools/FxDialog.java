@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -47,6 +48,7 @@ final class FxDialog {
     private SeekBar sbStart, sbEnd;
     private Preview preview;
     private TextView[] fontChips;
+    private LinearLayout top;
     private final Handler h = new Handler(Looper.getMainLooper());
 
     static void show(Context ctx, VideoFx.Item initial, boolean editing, Uri video, long durMs, long cursorMs,
@@ -71,14 +73,23 @@ final class FxDialog {
         dlg = new Dialog(ctx);
         dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
+        VideoFx.init(ctx);
+        // struttura: titolo e anteprima fissi in alto, contenuto che scorre, pulsanti sempre visibili in basso
+        LinearLayout outer = new LinearLayout(ctx);
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackgroundColor(Ui.BG);
+        top = new LinearLayout(ctx);
+        top.setOrientation(LinearLayout.VERTICAL);
+        top.setPadding(dp(16), dp(14), dp(16), dp(8));
+        top.addView(Ui.text(ctx, it.isText ? "Testo" : "Effetto", 20, Ui.TEXT, true));
+        outer.addView(top, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
         ScrollView sv = new ScrollView(ctx);
         sv.setBackgroundColor(Ui.BG);
         LinearLayout root = new LinearLayout(ctx);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(16), dp(16), dp(16));
+        root.setPadding(dp(16), dp(8), dp(16), dp(16));
         sv.addView(root, new ViewGroup.LayoutParams(Ui.MATCH, Ui.WRAP));
-
-        root.addView(Ui.text(ctx, it.isText ? "Testo" : "Effetto", 20, Ui.TEXT, true));
+        outer.addView(sv, new LinearLayout.LayoutParams(Ui.MATCH, 0, 1f));
 
         if (it.isText) {
             buildText(root, video);
@@ -87,7 +98,11 @@ final class FxDialog {
         }
 
         // ---- intervallo
-        root.addView(Ui.section(ctx, "Quando"), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 16));
+        LinearLayout whenCard = it.isText ? card(root, "Quando") : root;
+        if (!it.isText) {
+            root.addView(Ui.section(ctx, "Quando"), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 16));
+        }
+        root = whenCard;
         timeText = Ui.text(ctx, "", 14, Ui.TEXT, false);
         root.addView(timeText, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
         int max = (int) Math.max(1, durMs / 100);
@@ -167,9 +182,13 @@ final class FxDialog {
             dlg.dismiss();
             cb.onSave(it);
         }), Ui.lp(ctx, 0, dp(Ui.H_BTN), 8, 0, 1.3f));
-        root.addView(bt, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 20));
+        LinearLayout bar = new LinearLayout(ctx);
+        bar.setBackgroundColor(Ui.CARD);
+        bar.setPadding(dp(16), dp(10), dp(16), dp(10));
+        bar.addView(bt, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
+        outer.addView(bar, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
 
-        dlg.setContentView(sv);
+        dlg.setContentView(outer);
         Window w = dlg.getWindow();
         if (w != null) {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -616,14 +635,67 @@ final class FxDialog {
     // ------------------------------------------------------------------ testo
 
     private TextView chBold, chItalic, chOutline, chShadow, chBox, sizeText;
-    private LinearLayout[] swatchViews;
+    private View[] colorDots;
+    private ColorPickerView picker;
+    private static boolean gridOn = true, snapOn = true;
+    private TextView chGrid, chSnap;
+
+    /** Colori pronti per il testo (l'ultimo posto della griglia e' la tavolozza personalizzata). */
+    private static final int[] TEXT_COLORS = {0xFFFFFFFF, 0xFFBDBDBD, 0xFF000000, 0xFFFFD54F, 0xFFFF8A65,
+            0xFFFF5252, 0xFFF48FB1, 0xFFBA68C8, 0xFF42A5F5, 0xFF4DD0E1, 0xFF66BB6A};
+
+    private LinearLayout card(LinearLayout root, String title) {
+        LinearLayout c = Ui.card(ctx);
+        c.addView(Ui.section(ctx, title));
+        root.addView(c, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 12));
+        return c;
+    }
+
+    private static boolean isPreset(int col) {
+        for (int c : TEXT_COLORS) {
+            if (c == col) {
+                return true;
+            }
+        }
+        return false;
+    }
 
     private void buildText(LinearLayout root, Uri video) {
+        // ---- anteprima fissa in alto, con griglia e aggancio per posizionare il testo
         preview = new Preview(ctx);
-        root.addView(preview, Ui.lp(ctx, Ui.MATCH, dp(200), 0, 10));
-        root.addView(Ui.text(ctx, "Trascina il testo nell'anteprima per posizionarlo", 11, Ui.DIM, false));
+        int ph = Math.min(dp(200), (int) (ctx.getResources().getDisplayMetrics().heightPixels * 0.34f));
+        top.addView(preview, Ui.lp(ctx, Ui.MATCH, ph, 0, 6));
+        LinearLayout tools = new LinearLayout(ctx);
+        chGrid = Ui.chip(ctx, "▦  Griglia");
+        chSnap = Ui.chip(ctx, "🧲  Aggancio");
+        TextView chCenter = Ui.chip(ctx, "⊕  Centra");
+        chGrid.setTextSize(13);
+        chSnap.setTextSize(13);
+        chCenter.setTextSize(13);
+        chGrid.setOnClickListener(v -> {
+            gridOn = !gridOn;
+            styleText();
+            preview.invalidate();
+        });
+        chSnap.setOnClickListener(v -> {
+            snapOn = !snapOn;
+            styleText();
+        });
+        chCenter.setOnClickListener(v -> {
+            it.x = 0.5f;
+            it.y = 0.5f;
+            preview.invalidate();
+        });
+        tools.addView(chGrid, new LinearLayout.LayoutParams(0, dp(38), 1f));
+        tools.addView(chSnap, Ui.lp(ctx, 0, dp(38), 6, 0, 1f));
+        tools.addView(chCenter, Ui.lp(ctx, 0, dp(38), 6, 0, 1f));
+        top.addView(tools, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
+        top.addView(Ui.text(ctx, "Trascina il testo nell'anteprima. Con la griglia si aggancia a centro, terzi e margini.",
+                11, Ui.DIM, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 4));
         loadFrame(video);
 
+        // ---- testo
+        LinearLayout c1 = card(root, "Testo");
         EditText et = new EditText(ctx);
         et.setText(it.text);
         et.setTextColor(Ui.TEXT);
@@ -648,28 +720,33 @@ final class FxDialog {
                 preview.update();
             }
         });
-        root.addView(et, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 12));
+        c1.addView(et, new LinearLayout.LayoutParams(Ui.MATCH, Ui.WRAP));
 
-        root.addView(Ui.section(ctx, "Carattere"), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 16));
-        HorizontalScrollView hs = new HorizontalScrollView(ctx);
-        hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout fr = new LinearLayout(ctx);
-        hs.addView(fr);
-        int nf = VideoFx.FONT_NAMES.length;
-        fontChips = new TextView[nf];
-        for (int i = 0; i < nf; i++) {
-            final int idx = i;
-            fontChips[i] = Ui.chip(ctx, VideoFx.FONT_NAMES[i]);
-            fontChips[i].setPadding(dp(14), 0, dp(14), 0);
-            fontChips[i].setTypeface(Typeface.create(VideoFx.FONT_FAMILY[i], Typeface.BOLD));
-            fontChips[i].setOnClickListener(v -> {
-                it.font = idx;
-                styleText();
-                preview.update();
-            });
-            fr.addView(fontChips[i], Ui.lp(ctx, Ui.WRAP, dp(Ui.H_CHIP), i == 0 ? 0 : 6, 0));
+        // ---- carattere: gruppi di font, ognuno scritto con il proprio carattere
+        LinearLayout c2 = card(root, "Carattere");
+        fontChips = new TextView[VideoFx.FONT_NAMES.length];
+        for (int g = 0; g < VideoFx.FONT_GROUPS.length; g++) {
+            c2.addView(Ui.text(ctx, VideoFx.FONT_GROUPS[g], 12, Ui.DIM, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, g == 0 ? 0 : 10));
+            HorizontalScrollView hs = new HorizontalScrollView(ctx);
+            hs.setHorizontalScrollBarEnabled(false);
+            LinearLayout fr = new LinearLayout(ctx);
+            hs.addView(fr);
+            int[] items = VideoFx.FONT_GROUP_ITEMS[g];
+            for (int k = 0; k < items.length; k++) {
+                final int idx = items[k];
+                fontChips[idx] = Ui.chip(ctx, VideoFx.FONT_NAMES[idx]);
+                fontChips[idx].setPadding(dp(16), 0, dp(16), 0);
+                fontChips[idx].setTextSize(16);
+                fontChips[idx].setTypeface(VideoFx.base(idx));
+                fontChips[idx].setOnClickListener(v -> {
+                    it.font = idx;
+                    styleText();
+                    preview.update();
+                });
+                fr.addView(fontChips[idx], Ui.lp(ctx, Ui.WRAP, dp(42), k == 0 ? 0 : 6, 0));
+            }
+            c2.addView(hs, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
         }
-        root.addView(hs, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 8));
 
         LinearLayout st = new LinearLayout(ctx);
         chBold = Ui.chip(ctx, "G");
@@ -709,10 +786,10 @@ final class FxDialog {
         st.addView(chOutline, Ui.lp(ctx, 0, dp(Ui.H_CHIP), 6, 0, 1f));
         st.addView(chShadow, Ui.lp(ctx, 0, dp(Ui.H_CHIP), 6, 0, 1f));
         st.addView(chBox, Ui.lp(ctx, 0, dp(Ui.H_CHIP), 6, 0, 1f));
-        root.addView(st, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 8));
+        c2.addView(st, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 14));
 
         sizeText = Ui.text(ctx, "", 14, Ui.TEXT, false);
-        root.addView(sizeText, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 14));
+        c2.addView(sizeText, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 14));
         SeekBar sz = Ui.seek(ctx, new Ui.SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean user) {
@@ -730,46 +807,50 @@ final class FxDialog {
         sz.setProgress(Math.max(0, Math.min(27, Math.round(it.sizeFrac * 100) - 3)));
         settle(sz, Math.max(0, Math.min(27, Math.round(it.sizeFrac * 100) - 3)));
         sizeText.setText("Dimensione: " + Math.round(it.sizeFrac * 100) + "% dell'altezza del video");
-        root.addView(sz);
+        c2.addView(sz);
 
-        root.addView(Ui.text(ctx, "Colore", 14, Ui.TEXT, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 12));
-        LinearLayout sw = new LinearLayout(ctx);
-        int ns = VideoFx.SWATCHES.length;
-        swatchViews = new LinearLayout[ns];
-        for (int i = 0; i < ns; i++) {
-            final int col = VideoFx.SWATCHES[i];
-            LinearLayout d = new LinearLayout(ctx);
-            d.setOnClickListener(v -> {
-                it.color = col;
-                styleText();
-                preview.update();
-            });
-            swatchViews[i] = d;
-            sw.addView(d, Ui.lp(ctx, 0, dp(32), i == 0 ? 0 : 5, 0, 1f));
-        }
-        root.addView(sw, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 8));
-        root.addView(Ui.text(ctx, "Tinta personalizzata", 12, Ui.DIM, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 8));
-        SeekBar hue = Ui.seek(ctx, new Ui.SimpleSeek() {
-            @Override
-            public void onProgressChanged(SeekBar s, int p, boolean user) {
-                if (user) {
-                    it.color = Color.HSVToColor(new float[]{p, 1f, 1f});
-                    styleText();
-                    preview.update();
-                }
+        // ---- colore: colori pronti + tavolozza completa
+        LinearLayout c3 = card(root, "Colore");
+        colorDots = new View[12];
+        for (int r = 0; r < 2; r++) {
+            LinearLayout row = new LinearLayout(ctx);
+            for (int k = 0; k < 6; k++) {
+                final int idx = r * 6 + k;
+                FrameLayout cell = new FrameLayout(ctx);
+                View dot = new View(ctx);
+                colorDots[idx] = dot;
+                dot.setOnClickListener(v -> {
+                    if (idx < TEXT_COLORS.length) {
+                        it.color = TEXT_COLORS[idx];
+                        if (picker != null) {
+                            picker.setColor(it.color);
+                        }
+                        styleText();
+                        preview.update();
+                    } else if (picker != null) {
+                        picker.setVisibility(picker.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                    }
+                });
+                cell.addView(dot, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER));
+                row.addView(cell, new LinearLayout.LayoutParams(0, dp(46), 1f));
             }
+            c3.addView(row, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, r == 0 ? 0 : 2));
+        }
+        c3.addView(Ui.text(ctx, "L'ultimo cerchio apre la tavolozza completa", 11, Ui.DIM, false),
+                Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
+        picker = new ColorPickerView(ctx, it.color, col -> {
+            it.color = col;
+            styleText();
+            preview.update();
         });
-        hue.setMax(360);
-        float[] hsv = new float[3];
-        Color.colorToHSV(it.color, hsv);
-        hue.setProgress((int) hsv[0]);
-        root.addView(hue);
+        picker.setVisibility(isPreset(it.color) ? View.GONE : View.VISIBLE);
+        c3.addView(picker, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 10));
 
         // ---- animazione
-        root.addView(Ui.section(ctx, "Animazione"), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 18));
-        animChips(root, "Comparsa", VideoFx.IN_NAMES, true);
-        animChips(root, "Scomparsa", VideoFx.OUT_NAMES, false);
-        root.addView(Ui.text(ctx, "Movimento durante tutta la durata", 12, Ui.DIM, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 12));
+        LinearLayout c4 = card(root, "Animazione");
+        animChips(c4, "Comparsa", VideoFx.IN_NAMES, true);
+        animChips(c4, "Scomparsa", VideoFx.OUT_NAMES, false);
+        c4.addView(Ui.text(ctx, "Movimento durante tutta la durata", 12, Ui.DIM, false), Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 12));
         HorizontalScrollView lh = new HorizontalScrollView(ctx);
         lh.setHorizontalScrollBarEnabled(false);
         LinearLayout lr = new LinearLayout(ctx);
@@ -785,8 +866,8 @@ final class FxDialog {
             });
             lr.addView(loopChips[i], Ui.lp(ctx, Ui.WRAP, dp(Ui.H_CHIP), i == 0 ? 0 : 6, 0));
         }
-        root.addView(lh, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
-        root.addView(Ui.text(ctx, "Il movimento si vede nell'anteprima del video e nel file esportato.", 11, Ui.DIM, false),
+        c4.addView(lh, Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 6));
+        c4.addView(Ui.text(ctx, "Il movimento si vede nell'anteprima del video e nel file esportato.", 11, Ui.DIM, false),
                 Ui.lp(ctx, Ui.MATCH, Ui.WRAP, 0, 8));
         styleText();
     }
@@ -873,13 +954,26 @@ final class FxDialog {
             outDurText.setVisibility(it.animOut == 0 ? View.GONE : View.VISIBLE);
             outDurBar.setVisibility(it.animOut == 0 ? View.GONE : View.VISIBLE);
         }
-        for (int i = 0; i < swatchViews.length; i++) {
-            int col = VideoFx.SWATCHES[i];
+        Ui.styleChip(ctx, chGrid, gridOn);
+        Ui.styleChip(ctx, chSnap, snapOn);
+        for (int i = 0; i < colorDots.length; i++) {
             android.graphics.drawable.GradientDrawable g = new android.graphics.drawable.GradientDrawable();
-            g.setColor(col);
-            g.setCornerRadius(dp(8));
-            g.setStroke(dp(it.color == col ? 3 : 1), it.color == col ? Ui.ACCENT : 0x55FFFFFF);
-            swatchViews[i].setBackground(g);
+            g.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            boolean sel;
+            if (i < TEXT_COLORS.length) {
+                g.setColor(TEXT_COLORS[i]);
+                sel = it.color == TEXT_COLORS[i];
+            } else if (!isPreset(it.color)) {
+                g.setColor(it.color);            // colore personalizzato in uso
+                sel = true;
+            } else {
+                g.setGradientType(android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT);
+                g.setColors(new int[]{0xFFFF0000, 0xFFFFFF00, 0xFF00FF00, 0xFF00FFFF, 0xFF0000FF, 0xFFFF00FF,
+                        0xFFFF0000});
+                sel = false;
+            }
+            g.setStroke(dp(sel ? 3 : 1), sel ? Ui.ACCENT : 0x55FFFFFF);
+            colorDots[i].setBackground(g);
         }
     }
 
@@ -955,6 +1049,9 @@ final class FxDialog {
             if (frame != null) {
                 c.drawBitmap(frame, null, rect, p);
             }
+            if (gridOn) {
+                drawGrid(c);
+            }
             String sg = TextOverlayView.sig(it, Math.round(rh));
             if (textBmp == null || !sg.equals(sig)) {
                 textBmp = VideoFx.render(it, Math.round(rw), Math.round(rh), 0);
@@ -964,6 +1061,58 @@ final class FxDialog {
                 c.drawBitmap(textBmp, l + it.x * rw - textBmp.getWidth() / 2f,
                         t + it.y * rh - textBmp.getHeight() / 2f, p);
             }
+        }
+
+        private final Paint gp = new Paint();
+        private float snapX = -1, snapY = -1;      // guida su cui il testo e' agganciato (-1 = nessuna)
+        private final float[] GUIDES = {0.1f, 1f / 3f, 0.5f, 2f / 3f, 0.9f};
+
+        private void drawGrid(Canvas c) {
+            gp.setStyle(Paint.Style.STROKE);
+            gp.setStrokeWidth(Math.max(1f, dp(1) * 0.6f));
+            // reticolo fine ogni 10%
+            gp.setColor(0x22FFFFFF);
+            for (int i = 1; i < 10; i++) {
+                float x = rect.left + rect.width() * i / 10f, y = rect.top + rect.height() * i / 10f;
+                c.drawLine(x, rect.top, x, rect.bottom, gp);
+                c.drawLine(rect.left, y, rect.right, y, gp);
+            }
+            // terzi e centro
+            gp.setColor(0x88FFFFFF);
+            gp.setStrokeWidth(dp(1));
+            for (float g : new float[]{1f / 3f, 0.5f, 2f / 3f}) {
+                float x = rect.left + rect.width() * g, y = rect.top + rect.height() * g;
+                c.drawLine(x, rect.top, x, rect.bottom, gp);
+                c.drawLine(rect.left, y, rect.right, y, gp);
+            }
+            // margini di sicurezza (10%)
+            gp.setColor(0x66FFD54F);
+            gp.setPathEffect(new android.graphics.DashPathEffect(new float[]{dp(5), dp(4)}, 0));
+            c.drawRect(rect.left + rect.width() * 0.1f, rect.top + rect.height() * 0.1f,
+                    rect.right - rect.width() * 0.1f, rect.bottom - rect.height() * 0.1f, gp);
+            gp.setPathEffect(null);
+            // guida attiva
+            gp.setColor(Ui.ACCENT);
+            gp.setStrokeWidth(dp(2));
+            if (snapX >= 0) {
+                float x = rect.left + rect.width() * snapX;
+                c.drawLine(x, rect.top, x, rect.bottom, gp);
+            }
+            if (snapY >= 0) {
+                float y = rect.top + rect.height() * snapY;
+                c.drawLine(rect.left, y, rect.right, y, gp);
+            }
+        }
+
+        /** Se il valore e' vicino a una guida lo porta sulla guida (e dice quale). */
+        private float snap(float v, float size) {
+            float th = dp(8) / size;
+            for (float g : GUIDES) {
+                if (Math.abs(v - g) < th) {
+                    return g;
+                }
+            }
+            return v;
         }
 
         @Override
@@ -976,8 +1125,27 @@ final class FxDialog {
                 getParent().requestDisallowInterceptTouchEvent(true);
             }
             if (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE) {
-                it.x = Math.max(0.02f, Math.min(0.98f, (e.getX() - rect.left) / rect.width()));
-                it.y = Math.max(0.02f, Math.min(0.98f, (e.getY() - rect.top) / rect.height()));
+                float nx = Math.max(0.02f, Math.min(0.98f, (e.getX() - rect.left) / rect.width()));
+                float ny = Math.max(0.02f, Math.min(0.98f, (e.getY() - rect.top) / rect.height()));
+                snapX = -1;
+                snapY = -1;
+                if (snapOn) {
+                    float sx = snap(nx, rect.width()), sy = snap(ny, rect.height());
+                    if (sx != nx) {
+                        snapX = sx;
+                    }
+                    if (sy != ny) {
+                        snapY = sy;
+                    }
+                    nx = sx;
+                    ny = sy;
+                }
+                it.x = nx;
+                it.y = ny;
+                invalidate();
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                snapX = -1;
+                snapY = -1;
                 invalidate();
             }
             return true;

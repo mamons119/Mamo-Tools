@@ -1,0 +1,3 @@
+Font inclusi per i testi del Video Editor, tutti distribuiti con SIL Open Font License 1.1 (https://openfontlicense.org)
+tramite Google Fonts: Bebas Neue, Anton, Oswald, Playfair Display, Cinzel, Abril Fatface, Pacifico, Lobster,
+Caveat, Righteous, Bangers, Orbitron, Press Start 2P, Monoton, Creepster.

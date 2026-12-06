@@ -279,6 +279,7 @@ public class VideoEditorActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        VideoFx.init(this);
 
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);

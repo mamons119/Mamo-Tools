@@ -32,10 +32,53 @@ final class VideoFx {
     static final int EFFECT_CRT = 12, EFFECT_VHS = 13, EFFECT_ZOOM = 14, EFFECT_FISH = 15, EFFECT_CAM = 20;
     static final String[] VHS_DEFAULT = {"PLAY ▶", "VHS", "01:35\nSEP. 03 1985", ""};
 
+    // Gli indici 0..7 sono quelli storici (i progetti salvati li usano): i nuovi si aggiungono in fondo.
     static final String[] FONT_NAMES = {"Normale", "Condensato", "Sottile", "Nero", "Serif", "Macchina",
-            "Corsivo", "Informale"};
+            "Corsivo", "Informale", "Medio", "Maiuscoletto", "Bebas", "Anton", "Oswald", "Playfair", "Cinzel",
+            "Abril", "Pacifico", "Lobster", "Caveat", "Righteous", "Bangers", "Orbitron", "Pixel", "Monoton",
+            "Creepster"};
     static final String[] FONT_FAMILY = {"sans-serif", "sans-serif-condensed", "sans-serif-light",
-            "sans-serif-black", "serif", "monospace", "cursive", "casual"};
+            "sans-serif-black", "serif", "monospace", "cursive", "casual", "sans-serif-medium",
+            "sans-serif-smallcaps", null, null, null, null, null, null, null, null, null, null, null, null, null,
+            null, null};
+    /** File in assets/fonts per i caratteri inclusi nell'app (null = carattere di sistema). */
+    static final String[] FONT_FILE = {null, null, null, null, null, null, null, null, null, null,
+            "bebas", "anton", "oswald", "playfair", "cinzel", "abril", "pacifico", "lobster", "caveat",
+            "righteous", "bangers", "orbitron", "pixel", "monoton", "creepster"};
+    /** Gruppi mostrati nella scelta del carattere: titolo e indici dei font. */
+    static final String[] FONT_GROUPS = {"Base", "Titoli", "Eleganti", "A mano", "Tecnici e fantasia"};
+    static final int[][] FONT_GROUP_ITEMS = {{0, 8, 1, 2, 3, 9}, {10, 11, 12, 20, 19}, {4, 13, 14, 15},
+            {6, 7, 16, 17, 18}, {5, 21, 22, 23, 24}};
+
+    private static android.content.res.AssetManager assets;
+    private static final Typeface[] FILE_CACHE = new Typeface[FONT_NAMES.length];
+
+    /** Serve per caricare i caratteri inclusi nell'app; si chiama all'apertura dell'editor. */
+    static void init(android.content.Context c) {
+        if (c != null) {
+            assets = c.getApplicationContext().getAssets();
+        }
+    }
+
+    /** Il carattere base (senza grassetto/corsivo) del font numero i. */
+    static Typeface base(int i) {
+        if (i < 0 || i >= FONT_NAMES.length) {
+            i = 0;
+        }
+        if (FONT_FILE[i] != null) {
+            if (FILE_CACHE[i] == null && assets != null) {
+                try {
+                    FILE_CACHE[i] = Typeface.createFromAsset(assets, "fonts/" + FONT_FILE[i] + ".ttf");
+                } catch (Exception ignored) {
+                }
+            }
+            if (FILE_CACHE[i] != null) {
+                return FILE_CACHE[i];
+            }
+            return Typeface.create("sans-serif", Typeface.NORMAL);
+        }
+        return Typeface.create(FONT_FAMILY[i], Typeface.NORMAL);
+    }
 
     static final int[] SWATCHES = {0xFFFFFFFF, 0xFF000000, 0xFFFFD54F, 0xFFFF6B6B, 0xFFFF8A65, 0xFF66BB6A,
             0xFF4DD0E1, 0xFF42A5F5, 0xFFBA68C8, 0xFFF48FB1};
@@ -790,7 +833,7 @@ final class VideoFx {
     static Typeface typeface(Item o) {
         int style = (o.bold ? Typeface.BOLD : 0) | (o.italic ? Typeface.ITALIC : 0);
         try {
-            return Typeface.create(Typeface.create(FONT_FAMILY[o.font], Typeface.NORMAL), style);
+            return Typeface.create(base(o.font), style);
         } catch (Exception e) {
             return Typeface.defaultFromStyle(style);
         }
@@ -924,7 +967,7 @@ final class VideoFx {
     }
 
     static boolean needsGrab(float[] u) {
-        return u[U_PIX] > 0 || u[U_BLUR] > 0 || u[U_SPLIT] > 0 || (u[U_CRT] > 0 && u[U_WARP] > 0) || u[U_VHS] > 0 || u[U_FISH] > 0 || u[U_CAM] > 0;
+        return u[U_PIX] > 0 || u[U_BLUR] > 0 || u[U_SPLIT] > 0 || (u[U_CRT] > 0 && u[U_WARP] > 0) || u[U_VHS] > 0 || u[U_FISH] > 0;
     }
 
     static boolean isNeutral(float[] u) {
