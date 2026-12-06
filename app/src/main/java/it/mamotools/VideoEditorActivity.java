@@ -39,6 +39,7 @@ import android.widget.EditText;
 import android.widget.CompoundButton;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.RadioButton;
@@ -2798,9 +2799,16 @@ public class VideoEditorActivity extends Activity {
 
         // ---- esposizione
         LinearLayout secE = section(body, "Esposizione");
+        final ImageView expPrev = new ImageView(this);
+        expPrev.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        expPrev.setBackground(round(0xFF000000, 12));
+        secE.addView(expPrev, new LinearLayout.LayoutParams(MATCH, dp(170)));
+        final TextView expCap = text("Carico l'anteprima...", 11, R.color.text_dim, false);
+        expCap.setGravity(Gravity.CENTER);
+        secE.addView(expCap, lp(MATCH, WRAP, 0, 4));
         final TextView expText = text("", 14, R.color.accent, true);
         expText.setGravity(Gravity.CENTER);
-        secE.addView(expText, new LinearLayout.LayoutParams(MATCH, WRAP));
+        secE.addView(expText, lp(MATCH, WRAP, 0, 6));
         final SeekBar expBar = seek(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar sb, int p, boolean user) {
@@ -2812,6 +2820,7 @@ public class VideoEditorActivity extends Activity {
                     expo[0] = 0f;
                 }
                 expText.setText(expLabel(expo[0]));
+                applyExpPreview(expPrev, expo[0]);
             }
         });
         expBar.setMax(40);
@@ -2820,6 +2829,54 @@ public class VideoEditorActivity extends Activity {
         secE.addView(expBar, new LinearLayout.LayoutParams(MATCH, WRAP));
         secE.addView(text("Schiarisce o scurisce la clip. 0 = originale. Si combina con l'aspetto scelto sopra.", 11,
                 R.color.text_dim, false));
+
+        // anteprima: fotogramma sotto il cursore se appartiene alla clip, altrimenti il primo della clip
+        {
+            long cumUs = 0;
+            for (int i = 0; i < idx; i++) {
+                cumUs += VideoComposer.lengthUs(pieces.get(i).s, i == 0);
+            }
+            long local = timeline.pos * 1000 - cumUs;
+            long bodyLen = sg.bodyUs();
+            final boolean onClip = local >= 0 && local < bodyLen;
+            long at;
+            if (onClip) {
+                at = sg.reverse ? sg.endUs - Math.round(local * (double) sg.speed)
+                        : sg.startUs + Math.round(local * (double) sg.speed);
+            } else {
+                at = sg.reverse ? sg.endUs - 1000 : sg.startUs;
+            }
+            final long eAt = Math.max(sg.startUs, Math.min(sg.endUs - 1000, at));
+            final Uri eUri = sg.uri;
+            new Thread(() -> {
+                android.graphics.Bitmap eb = null;
+                MediaMetadataRetriever er = new MediaMetadataRetriever();
+                try {
+                    er.setDataSource(this, eUri);
+                    eb = er.getScaledFrameAtTime(Math.max(0, eAt), MediaMetadataRetriever.OPTION_CLOSEST, 640, 640);
+                } catch (Exception ignored) {
+                } finally {
+                    try {
+                        er.release();
+                    } catch (Exception ignored) {
+                    }
+                }
+                final android.graphics.Bitmap ef = eb;
+                runOnUiThread(() -> {
+                    if (!d.isShowing()) {
+                        return;
+                    }
+                    if (ef != null) {
+                        expPrev.setImageBitmap(ef);
+                        applyExpPreview(expPrev, expo[0]);
+                        expCap.setText(onClip ? "Anteprima: fotogramma al cursore"
+                                : "Anteprima: primo fotogramma della clip");
+                    } else {
+                        expCap.setText("Anteprima non disponibile");
+                    }
+                });
+            }).start();
+        }
 
         // ---- zoom dinamico
         LinearLayout secZ = section(body, "Zoom dinamico");
@@ -3140,6 +3197,7 @@ public class VideoEditorActivity extends Activity {
             expo[0] = 0f;
             expBar.setProgress(20);
             expText.setText(expLabel(0f));
+            applyExpPreview(expPrev, 0f);
             rot[0] = 0;
             vol[0] = 1f;
             rng[0] = 0;
@@ -3334,6 +3392,14 @@ public class VideoEditorActivity extends Activity {
             return fcum + newTr + Math.round(t);
         });
         rebuild(cum / 1000, sn);
+    }
+
+    /** Anteprima dell'esposizione: moltiplica i canali come fa lo shader (2^EV). */
+    private static void applyExpPreview(ImageView iv, float ev) {
+        float g = (float) Math.pow(2.0, ev);
+        android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
+        cm.setScale(g, g, g, 1f);
+        iv.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
     }
 
     private float pendingExp = Float.NaN;   // nuova esposizione (applicata da setClipMods / splitSpeed)
