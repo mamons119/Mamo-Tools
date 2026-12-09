@@ -168,6 +168,11 @@
             android:exported="false" />
 
         <activity
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode" android:name=".ImageEditorActivity"
+            android:label="Immagini Editor"
+            android:exported="false" />
+
+        <activity
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|uiMode" android:name=".GithubUploaderActivity"
             android:label="Github uploader"
             android:exported="false" />

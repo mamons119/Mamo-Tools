@@ -53,6 +53,8 @@ public class FileToolsActivity extends Activity {
         root.addView(Ui.section(this, "Immagini"));
         root.addView(tile("🖼", "Image Converter", "Converti in JPG, PNG, WEBP, BMP, ICO oppure crea un PDF dalle foto",
                 new Intent(this, ImageConverterActivity.class)));
+        root.addView(tile("✂", "Immagini Editor", "Ritaglia, ruota e inquadra con una maschera di appoggio salvabile",
+                new Intent(this, ImageEditorActivity.class)));
 
         root.addView(space());
         root.addView(Ui.section(this, "Github mobile"));
