@@ -195,7 +195,8 @@ public class VideoEditorActivity extends Activity {
     private static final int C_BG = 0xFF0F1115, C_CARD = 0xFF1A1D24, C_CARD2 = 0xFF262B35,
             C_ACCENT = 0xFF4DD0E1, C_DANGER = 0xFFFF6B6B, C_TEXT = 0xFFECEFF4, C_DIM = 0xFF9AA3B2;
 
-    private TextView pickTitle, pickSub;
+    private EditText nameEt;
+    private boolean settingName;
     private LinearLayout emptyBox, pickCardView;
 
     // ------------------------------------------------------------------ layout orizzontale
@@ -295,29 +296,43 @@ public class VideoEditorActivity extends Activity {
         root.addView(titleRow, new LinearLayout.LayoutParams(MATCH, WRAP));
         root.addView(new View(this), new LinearLayout.LayoutParams(MATCH, dp(16)));
 
-        // ---- scelta del video
-        LinearLayout pickCard = card();
-        pickCard.setOrientation(LinearLayout.HORIZONTAL);
-        pickCard.setGravity(Gravity.CENTER_VERTICAL);
-        pickCard.setClickable(true);
-        pickCard.setOnClickListener(v -> pickVideo());
-        TextView ic = text("🎬", 26, R.color.text, false);
-        ic.setGravity(Gravity.CENTER);
-        ic.setBackground(round(C_BG, 100));
-        pickCard.addView(ic, new LinearLayout.LayoutParams(dp(52), dp(52)));
-        LinearLayout pt = new LinearLayout(this);
-        pt.setOrientation(LinearLayout.VERTICAL);
-        pt.setPadding(dp(14), 0, dp(8), 0);
-        pickTitle = text("Scegli un video", 17, R.color.text, true);
-        pickTitle.setSingleLine(true);
-        pickTitle.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
-        pickSub = text("Dalla Galleria o dai file", 13, R.color.text_dim, false);
-        pt.addView(pickTitle);
-        pt.addView(pickSub);
-        pickCard.addView(pt, new LinearLayout.LayoutParams(0, WRAP, 1f));
-        pickCard.addView(text("›", 28, R.color.text_dim, false));
-        pickCardView = pickCard;
-        root.addView(pickCard, lp(MATCH, WRAP, 0, 0));
+        // ---- nome del progetto (e' quello che si vede nell'elenco dei progetti)
+        LinearLayout nameCard = card();
+        nameCard.addView(sectionTitle("Nome del progetto"));
+        nameEt = new EditText(this);
+        nameEt.setSingleLine(true);
+        nameEt.setTextColor(C_TEXT);
+        nameEt.setHintTextColor(C_DIM);
+        nameEt.setTextSize(16);
+        nameEt.setHint("Senza titolo");
+        nameEt.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_DONE);
+        nameEt.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        nameEt.setBackground(round(C_CARD2, 12));
+        nameEt.setPadding(dp(14), dp(11), dp(14), dp(11));
+        nameEt.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence c, int a, int b, int d) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence c, int a, int b, int d) {
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable e) {
+                if (settingName) {
+                    return;
+                }
+                String t = e.toString().trim();
+                projectTitle = t.isEmpty() ? null : t;
+                if (projectId != null && videoUri != null) {
+                    scheduleAutoSave();      // il nuovo nome compare subito nell'elenco dei progetti
+                }
+            }
+        });
+        nameCard.addView(nameEt, new LinearLayout.LayoutParams(MATCH, WRAP));
+        pickCardView = nameCard;
+        root.addView(nameCard, lp(MATCH, WRAP, 0, 0));
 
         // ---- progetto vuoto: scelta della prima clip
         emptyBox = card();
@@ -861,7 +876,6 @@ public class VideoEditorActivity extends Activity {
         if (in != null && in.getStringExtra("project") != null) {
             loadProject(in.getStringExtra("project"));
         } else if (in != null && in.getBooleanExtra("empty", false)) {
-            pickCardView.setVisibility(View.GONE);
             emptyBox.setVisibility(View.VISIBLE);
         } else if (in != null && in.getData() != null && Intent.ACTION_VIEW.equals(in.getAction())) {
             Uri d = in.getData();
@@ -1060,7 +1074,6 @@ public class VideoEditorActivity extends Activity {
         ProjStore.keep(this, uri);
         if (req == REQ_VIDEO) {
             projectId = null;
-            projectTitle = null;
             loadVideo(uri);
         } else if (req == REQ_SOUND) {
             loadSound(uri);
@@ -1085,6 +1098,10 @@ public class VideoEditorActivity extends Activity {
         }
         if (projectId != null) {
             doSaveProject(projectTitle);
+            return;
+        }
+        if (projectTitle != null && !projectTitle.isEmpty()) {
+            doSaveProject(projectTitle);     // il nome e' gia' stato scritto nel campo in alto
             return;
         }
         final EditText et = new EditText(this);
@@ -1129,6 +1146,15 @@ public class VideoEditorActivity extends Activity {
         doSaveProject(title, false);
     }
 
+    /** Mostra il nome nel campo (senza far scattare il salvataggio); se manca, suggerisce quello del file. */
+    private void setProjectName(String title, String fallbackFile) {
+        settingName = true;
+        nameEt.setText(title == null ? "" : title);
+        nameEt.setHint(fallbackFile == null || fallbackFile.isEmpty() ? "Senza titolo"
+                : FileUtil.baseName(fallbackFile));
+        settingName = false;
+    }
+
     private boolean autoOk = true;
     private final Runnable autoSaveRun = this::autoSave;
 
@@ -1157,7 +1183,8 @@ public class VideoEditorActivity extends Activity {
         if (projectId != null) {
             doSaveProject(projectTitle != null ? projectTitle : "Progetto", true);
         } else if (hasEdits()) {
-            doSaveProject(FileUtil.baseName(videoName == null ? "Progetto" : videoName), true);
+            doSaveProject(projectTitle != null && !projectTitle.isEmpty() ? projectTitle
+                    : FileUtil.baseName(videoName == null ? "Progetto" : videoName), true);
         }
     }
 
@@ -1266,6 +1293,9 @@ public class VideoEditorActivity extends Activity {
             store.write(id, o);
             projectId = id;
             projectTitle = title;
+            if (!title.equals(nameEt.getText().toString().trim())) {
+                setProjectName(title, videoName);
+            }
             if (!silent) {
                 Toast.makeText(this, "Progetto salvato: " + title, Toast.LENGTH_SHORT).show();
             }
@@ -1449,7 +1479,7 @@ public class VideoEditorActivity extends Activity {
                 nameEdited = true;
             }
             projectTitle = o.optString("title", "Progetto");
-            pickTitle.setText(projectTitle);
+            setProjectName(projectTitle, videoName);
             // clip aggiunte
             boolean clipSndLost = false;
             pieces.clear();
@@ -1694,7 +1724,6 @@ public class VideoEditorActivity extends Activity {
                 }
                 if (first) {
                     projectId = null;
-                    projectTitle = null;
                     loadVideo(Uri.fromFile(ff), name, uri.toString(), useMs);
                 } else if (videoUri != null) {
                     insertPiece(Uri.fromFile(ff), ImageVideo.MAX_SEC * 1000L, name, uri.toString(), useMs);
@@ -2167,7 +2196,6 @@ public class VideoEditorActivity extends Activity {
         videoView.seekTo((int) Math.max(1, sp));
         overlay.setPos(sp);
         timeline.loadThumbs(this, uri);
-        pickSub.setText(fmt(durMs) + " · tocca per cambiare video");
         refreshMarks();
         refreshFx();
         refreshClips();
@@ -4116,7 +4144,7 @@ public class VideoEditorActivity extends Activity {
             }
         }
         if (durMs <= 0) {
-            pickSub.setText("Questo video non sembra leggibile dal telefono.");
+            Toast.makeText(this, "Questo video non sembra leggibile dal telefono.", Toast.LENGTH_LONG).show();
             editorBox.setVisibility(View.GONE);
             syncLand();
             return;
@@ -4141,7 +4169,6 @@ public class VideoEditorActivity extends Activity {
         }
         refreshClips();
         emptyBox.setVisibility(View.GONE);
-        pickCardView.setVisibility(View.VISIBLE);
         editorBox.setVisibility(View.VISIBLE);
         syncLand();
         timeline.setDuration(durMs);
@@ -4154,8 +4181,7 @@ public class VideoEditorActivity extends Activity {
         handler.post(ticker);
         timeline.loadThumbs(this, uri);
         refreshMarks();
-        pickTitle.setText(videoName);
-        pickSub.setText(fmt(durMs) + " · tocca per cambiare video");
+        setProjectName(projectTitle, videoName);
         final Uri du = uri;
         showInfo(1, null);
         showInfo(2, null);
