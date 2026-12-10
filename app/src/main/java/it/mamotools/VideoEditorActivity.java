@@ -1614,7 +1614,7 @@ public class VideoEditorActivity extends Activity {
     private void imageDialog(final Uri uri) {
         final String nm = queryName(uri);
         final long maxMs = ImageVideo.MAX_SEC * 1000L;
-        final long[] sec2 = {10};      // mezzi secondi
+        final long[] sec2 = {imgDurIdx(5000)};      // indice dello slider
         final android.app.Dialog d = new android.app.Dialog(this);
         d.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE);
         LinearLayout box = new LinearLayout(this);
@@ -1633,17 +1633,16 @@ public class VideoEditorActivity extends Activity {
         SeekBar sb = seek(new SimpleSeek() {
             @Override
             public void onProgressChanged(SeekBar s, int p, boolean user) {
-                sec2[0] = p + 1;
-                secT.setText(String.format(Locale.US, "%.1f s", sec2[0] / 2f));
+                sec2[0] = p;
+                secT.setText(String.format(Locale.US, "%.1f s", imgDurMs(p) / 1000f));
             }
         });
-        sb.setMax(ImageVideo.MAX_SEC * 2 - 1);
-        sb.setProgress(9);
+        sb.setMax(imgDurIdx(ImageVideo.MAX_SEC * 1000L));
+        sb.setProgress((int) sec2[0]);
         secT.setText("5.0 s");
-        sec2[0] = 10;
         box.addView(sb, new LinearLayout.LayoutParams(MATCH, WRAP));
         LinearLayout ends = new LinearLayout(this);
-        TextView e1 = text("0.5 s", 11, R.color.text_dim, false);
+        TextView e1 = text("0.1 s", 11, R.color.text_dim, false);
         TextView e2 = text(ImageVideo.MAX_SEC + " s", 11, R.color.text_dim, false);
         e2.setGravity(Gravity.END);
         ends.addView(e1, new LinearLayout.LayoutParams(0, WRAP, 1f));
@@ -1657,7 +1656,7 @@ public class VideoEditorActivity extends Activity {
         br.addView(btn("Annulla", C_CARD2, C_TEXT, v -> d.dismiss()), lp(0, dp(46), 0, 0, 1f));
         br.addView(btn("Inserisci", C_ACCENT, Color.BLACK, v -> {
             d.dismiss();
-            addImage(uri, nm, Math.min(maxMs, sec2[0] * 500L));
+            addImage(uri, nm, Math.min(maxMs, imgDurMs((int) sec2[0])));
         }), lp(0, dp(46), 6, 0, 1f));
         box.addView(br, lp(MATCH, WRAP, 0, 14));
         d.setContentView(box);
@@ -2910,6 +2909,15 @@ public class VideoEditorActivity extends Activity {
     }
 
     /** 0.1-1 a passi di 0.05, 1-3 a passi di 0.1, 3-10 a passi di 0.5. */
+    /** Durata delle immagini: 0.1-5 s a passi di 0.1, poi a passi di 0.5 s. */
+    private static long imgDurMs(int p) {
+        return p < 50 ? (p + 1) * 100L : 5000L + (p - 49) * 500L;
+    }
+
+    private static int imgDurIdx(long ms) {
+        return ms <= 5000 ? (int) Math.max(0, ms / 100 - 1) : (int) (49 + (ms - 5000) / 500);
+    }
+
     private static final float[] SPEEDS = buildSpeeds();
 
     private static float[] buildSpeeds() {
@@ -2991,24 +2999,24 @@ public class VideoEditorActivity extends Activity {
             durT[0].setGravity(Gravity.CENTER);
             secD.addView(durT[0], new LinearLayout.LayoutParams(MATCH, WRAP));
             long fileUs = durationOf(sg.uri) * 1000;
-            long maxUs = Math.max(500000L, Math.min(ImageVideo.MAX_SEC * 1000000L, fileUs - sg.startUs));
-            final int dSteps = (int) Math.max(1, maxUs / 500000L - 1);
+            final long maxUs = Math.max(100000L, Math.min(ImageVideo.MAX_SEC * 1000000L, fileUs - sg.startUs));
+            final int dSteps = Math.max(1, imgDurIdx(maxUs / 1000));
             SeekBar durB = seek(new SimpleSeek() {
                 @Override
                 public void onProgressChanged(SeekBar sb, int p, boolean user) {
                     if (!user) {
                         return;
                     }
-                    durUs[0] = (p + 1) * 500000L;
+                    durUs[0] = Math.min(maxUs, imgDurMs(p) * 1000L);
                     if (upd[0] != null) {
                         upd[0].run();
                     }
                 }
             });
             durB.setMax(dSteps);
-            durB.setProgress((int) Math.max(0, Math.min(dSteps, durUs[0] / 500000L - 1)));
+            durB.setProgress(Math.max(0, Math.min(dSteps, imgDurIdx(durUs[0] / 1000))));
             secD.addView(durB, new LinearLayout.LayoutParams(MATCH, WRAP));
-            secD.addView(text("Da 0.5 a " + String.format(Locale.US, "%.0f", maxUs / 1e6)
+            secD.addView(text("Da 0.1 a " + String.format(Locale.US, "%.0f", maxUs / 1e6)
                     + " secondi. Le clip dopo questa si spostano di conseguenza.", 11, R.color.text_dim, false));
         }
 
@@ -3145,8 +3153,35 @@ public class VideoEditorActivity extends Activity {
             ((View) swR.getParent()).setVisibility(View.GONE);    // reverse non ha senso su un'immagine ferma
         }
 
-        // ---- aspetto: una sola riga scorrevole di chip
+        // ---- aspetto: anteprima, esposizione ed effetti
         LinearLayout secA = section(body, "Aspetto");
+        final ImageView expPrev = new ImageView(this);
+        expPrev.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        expPrev.setBackground(round(0xFF000000, 12));
+        secA.addView(expPrev, new LinearLayout.LayoutParams(MATCH, dp(170)));
+        secA.addView(text("Esposizione", 13, R.color.text_dim, false), lp(MATCH, WRAP, 0, 12));
+        final TextView expText = text("", 14, R.color.accent, true);
+        expText.setGravity(Gravity.CENTER);
+        secA.addView(expText, lp(MATCH, WRAP, 0, 6));
+        final SeekBar expBar = seek(new SimpleSeek() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean user) {
+                if (!user) {
+                    return;
+                }
+                expo[0] = (p - 20) / 10f;       // -2.0 .. +2.0 EV a passi di 0.1
+                if (Math.abs(expo[0]) < 0.05f) {
+                    expo[0] = 0f;
+                }
+                expText.setText(expLabel(expo[0]));
+                applyExpPreview(expPrev, expo[0], look[0]);
+            }
+        });
+        expBar.setMax(40);
+        expBar.setProgress(Math.round(expo[0] * 10) + 20);
+        expText.setText(expLabel(expo[0]));
+        secA.addView(expBar, new LinearLayout.LayoutParams(MATCH, WRAP));
+        secA.addView(text("Effetti", 13, R.color.text_dim, false), lp(MATCH, WRAP, 0, 12));
         final TextView[] lc = new TextView[VideoComposer.LOOK_NAMES.length];
         final int[] dots = {0xFFFFFFFF, 0xFF9E9E9E, 0xFFB08455, 0xFF3F51B5, 0xFFFF4081, 0xFF42A5F5, 0xFFFFA726};
         final HorizontalScrollView lookScroll = new HorizontalScrollView(this);
@@ -3168,39 +3203,8 @@ public class VideoEditorActivity extends Activity {
             });
             lrow.addView(lc[i], lp(WRAP, dp(Ui.H_CHIP), i == 0 ? 0 : 6, 0));
         }
-        secA.addView(lookScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+        secA.addView(lookScroll, lp(MATCH, WRAP, 0, 6));
         lookScroll.post(() -> lookScroll.scrollTo(Math.max(0, lc[look[0]].getLeft() - dp(40)), 0));
-
-        // ---- esposizione
-        LinearLayout secE = section(body, "Esposizione");
-        final ImageView expPrev = new ImageView(this);
-        expPrev.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        expPrev.setBackground(round(0xFF000000, 12));
-        secE.addView(expPrev, new LinearLayout.LayoutParams(MATCH, dp(170)));
-        final TextView expCap = text("Carico l'anteprima...", 11, R.color.text_dim, false);
-        expCap.setGravity(Gravity.CENTER);
-        secE.addView(expCap, lp(MATCH, WRAP, 0, 4));
-        final TextView expText = text("", 14, R.color.accent, true);
-        expText.setGravity(Gravity.CENTER);
-        secE.addView(expText, lp(MATCH, WRAP, 0, 6));
-        final SeekBar expBar = seek(new SimpleSeek() {
-            @Override
-            public void onProgressChanged(SeekBar sb, int p, boolean user) {
-                if (!user) {
-                    return;
-                }
-                expo[0] = (p - 20) / 10f;       // -2.0 .. +2.0 EV a passi di 0.1
-                if (Math.abs(expo[0]) < 0.05f) {
-                    expo[0] = 0f;
-                }
-                expText.setText(expLabel(expo[0]));
-                applyExpPreview(expPrev, expo[0]);
-            }
-        });
-        expBar.setMax(40);
-        expBar.setProgress(Math.round(expo[0] * 10) + 20);
-        expText.setText(expLabel(expo[0]));
-        secE.addView(expBar, new LinearLayout.LayoutParams(MATCH, WRAP));
 
         // anteprima: fotogramma sotto il cursore se appartiene alla clip, altrimenti il primo della clip
         {
@@ -3240,11 +3244,7 @@ public class VideoEditorActivity extends Activity {
                     }
                     if (ef != null) {
                         expPrev.setImageBitmap(ef);
-                        applyExpPreview(expPrev, expo[0]);
-                        expCap.setText(onClip ? "Anteprima: fotogramma al cursore"
-                                : "Anteprima: primo fotogramma della clip");
-                    } else {
-                        expCap.setText("Anteprima non disponibile");
+                        applyExpPreview(expPrev, expo[0], look[0]);
                     }
                 });
             }).start();
@@ -3523,6 +3523,7 @@ public class VideoEditorActivity extends Activity {
             for (int i = 0; i < lc.length; i++) {
                 styleOpt(lc[i], look[0] == i);
             }
+            applyExpPreview(expPrev, expo[0], look[0]);
             volText.setText(vol[0] == 0f ? "Audio della clip: muto"
                     : "Volume dell'audio della clip: " + Math.round(vol[0] * 100) + "%");
             long oldB = sg.bodyUs();
@@ -3569,7 +3570,7 @@ public class VideoEditorActivity extends Activity {
             expo[0] = 0f;
             expBar.setProgress(20);
             expText.setText(expLabel(0f));
-            applyExpPreview(expPrev, 0f);
+            applyExpPreview(expPrev, 0f, 0);
             rot[0] = 0;
             vol[0] = 1f;
             rng[0] = 0;
@@ -3766,11 +3767,44 @@ public class VideoEditorActivity extends Activity {
         rebuild(cum / 1000, sn);
     }
 
-    /** Anteprima dell'esposizione: moltiplica i canali come fa lo shader (2^EV). */
-    private static void applyExpPreview(ImageView iv, float ev) {
+    /** Anteprima di esposizione ed effetto: stesse formule dello shader (look applicato dopo 2^EV). */
+    private static void applyExpPreview(ImageView iv, float ev, int look) {
         float g = (float) Math.pow(2.0, ev);
         android.graphics.ColorMatrix cm = new android.graphics.ColorMatrix();
         cm.setScale(g, g, g, 1f);
+        final float lr = 0.299f, lg = 0.587f, lb = 0.114f;
+        float[] m = null;
+        switch (look) {
+            case 1:
+                m = new float[]{lr, lg, lb, 0, 0, lr, lg, lb, 0, 0, lr, lg, lb, 0, 0, 0, 0, 0, 1, 0};
+                break;
+            case 2:
+                m = new float[]{lr * 1.07f, lg * 1.07f, lb * 1.07f, 0, 0, lr * .74f, lg * .74f, lb * .74f, 0, 0,
+                        lr * .43f, lg * .43f, lb * .43f, 0, 0, 0, 0, 0, 1, 0};
+                break;
+            case 3:
+                m = new float[]{-1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0};
+                break;
+            case 4: {
+                float s = 1.7f, c = 1.1f, o = -0.05f * 255f;
+                float a0 = (s + (1 - s) * lr) * c, a1 = (1 - s) * lg * c, a2 = (1 - s) * lb * c;
+                float b0 = (1 - s) * lr * c, b1 = (s + (1 - s) * lg) * c, b2 = (1 - s) * lb * c;
+                float c0 = (1 - s) * lr * c, c1 = (1 - s) * lg * c, c2 = (s + (1 - s) * lb) * c;
+                m = new float[]{a0, a1, a2, 0, o, b0, b1, b2, 0, o, c0, c1, c2, 0, o, 0, 0, 0, 1, 0};
+                break;
+            }
+            case 5:
+                m = new float[]{.9f, 0, 0, 0, -5, 0, .97f, 0, 0, 0, 0, 0, 1.12f, 0, 10, 0, 0, 0, 1, 0};
+                break;
+            case 6:
+                m = new float[]{1.12f, 0, 0, 0, 8, 0, 1f, 0, 0, 3, 0, 0, .88f, 0, -8, 0, 0, 0, 1, 0};
+                break;
+            default:
+                break;
+        }
+        if (m != null) {
+            cm.postConcat(new android.graphics.ColorMatrix(m));
+        }
         iv.setColorFilter(new android.graphics.ColorMatrixColorFilter(cm));
     }
 
