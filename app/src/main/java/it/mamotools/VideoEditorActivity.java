@@ -625,10 +625,7 @@ public class VideoEditorActivity extends Activity {
         // ---- effetti e testo
         LinearLayout fx = card();
         fx.addView(sectionTitle("Effetti e testo"));
-        TextView fxNote = text("Aggiungi un effetto o un testo a partire dal punto in cui si trova il cursore.",
-                12, R.color.text_dim, false);
-        fxNote.setPadding(0, dp(4), 0, dp(10));
-        fx.addView(fxNote);
+        fx.addView(new View(this), new LinearLayout.LayoutParams(MATCH, dp(10)));
         LinearLayout fxRow = new LinearLayout(this);
         fxRow.addView(btn("✦  Effetto", C_CARD2, C_ACCENT, v -> addFx(false)),
                 new LinearLayout.LayoutParams(0, dp(46), 1f));
@@ -2725,7 +2722,7 @@ public class VideoEditorActivity extends Activity {
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(round(C_CARD, 20));
         box.setPadding(dp(18), dp(18), dp(18), dp(16));
-        TextView ttl = text(pc.name, 17, R.color.text, true);
+        TextView ttl = text(!pc.tag.isEmpty() ? pc.tag : pc.name, 17, R.color.text, true);
         ttl.setSingleLine(true);
         ttl.setEllipsize(android.text.TextUtils.TruncateAt.MIDDLE);
         box.addView(ttl);
@@ -2821,6 +2818,23 @@ public class VideoEditorActivity extends Activity {
     }
 
     /** Tasto-opzione dentro una sezione scura: sfondo piu' chiaro cosi' si riconosce come tasto. */
+    /** Riga con etichetta a sinistra e interruttore on/off a destra. */
+    private Switch switchRow(LinearLayout parent, String label, java.util.function.Consumer<Boolean> cb,
+                             final boolean[] sync) {
+        LinearLayout r = new LinearLayout(this);
+        r.setGravity(Gravity.CENTER_VERTICAL);
+        r.addView(text(label, 14, R.color.text, false), new LinearLayout.LayoutParams(0, WRAP, 1f));
+        Switch sw = new Switch(this);
+        sw.setOnCheckedChangeListener((b, on) -> {
+            if (!sync[0]) {
+                cb.accept(on);
+            }
+        });
+        r.addView(sw);
+        parent.addView(r, lp(MATCH, dp(44), 0, 2));
+        return sw;
+    }
+
     private TextView optChip(String label) {
         TextView t = Ui.chip(this, label);
         t.setTextSize(13);
@@ -2850,7 +2864,26 @@ public class VideoEditorActivity extends Activity {
         return sec;
     }
 
-    private static final float[] SPEEDS = {0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 3f, 4f, 6f, 8f, 10f};
+    /** 0.1-1 a passi di 0.05, 1-3 a passi di 0.1, 3-10 a passi di 0.5. */
+    private static final float[] SPEEDS = buildSpeeds();
+
+    private static float[] buildSpeeds() {
+        List<Float> l = new ArrayList<>();
+        for (int i = 2; i < 20; i++) {
+            l.add(i * 5 / 100f);
+        }
+        for (int i = 10; i < 30; i++) {
+            l.add(i / 10f);
+        }
+        for (int i = 6; i <= 20; i++) {
+            l.add(i / 2f);
+        }
+        float[] a = new float[l.size()];
+        for (int i = 0; i < a.length; i++) {
+            a[i] = l.get(i);
+        }
+        return a;
+    }
 
     /** Popup per modificare una clip: velocita', reverse, aspetto, specchio e volume. */
     private void clipDialog(final int idx) {
@@ -2893,7 +2926,7 @@ public class VideoEditorActivity extends Activity {
         final TextView[] durT = new TextView[1];
 
         // ---- etichetta: sostituisce il nome nell'elenco delle clip
-        LinearLayout secT = section(body, "Tag");
+        LinearLayout secT = section(body, "Tag Clip");
         final EditText tagEt = new EditText(this);
         tagEt.setSingleLine(true);
         tagEt.setTextColor(C_TEXT);
@@ -2905,8 +2938,6 @@ public class VideoEditorActivity extends Activity {
         tagEt.setBackground(round(C_BG, 12));
         tagEt.setPadding(dp(12), dp(10), dp(12), dp(10));
         secT.addView(tagEt, new LinearLayout.LayoutParams(MATCH, WRAP));
-        secT.addView(text("Se la imposti, compare nell'elenco al posto del nome del file.", 11, R.color.text_dim,
-                false), lp(MATCH, WRAP, 0, 6));
 
         // ---- durata (solo immagini)
         if (isImg) {
@@ -2966,7 +2997,14 @@ public class VideoEditorActivity extends Activity {
         secV.addView(speedBar, new LinearLayout.LayoutParams(MATCH, WRAP));
         LinearLayout ends = new LinearLayout(this);
         TextView e1 = text("×0.1 lento", 11, R.color.text_dim, false);
-        TextView e2 = text("normale ×1", 11, R.color.text_dim, false);
+        TextView e2 = text("↺ ×1", 12, R.color.accent, true);
+        e2.setOnClickListener(v -> {
+            for (int i = 0; i < SPEEDS.length; i++) {
+                if (SPEEDS[i] == 1f) {
+                    speedBar.setProgress(i);
+                }
+            }
+        });
         TextView e3 = text("veloce ×10", 11, R.color.text_dim, false);
         e2.setGravity(Gravity.CENTER);
         e3.setGravity(Gravity.END);
@@ -3030,8 +3068,6 @@ public class VideoEditorActivity extends Activity {
 
         // ---- orientamento e direzione
         LinearLayout secO = section(body, isImg ? "Orientamento" : "Orientamento e direzione");
-        final TextView rotText = text("", 12, R.color.text_dim, false);
-        secO.addView(rotText);
         final TextView rotL = optChip( "↶  90° sinistra"), rotR = optChip( "90° destra  ↷");
         rotL.setTextSize(13);
         rotR.setTextSize(13);
@@ -3047,45 +3083,31 @@ public class VideoEditorActivity extends Activity {
         rr.addView(rotL, lp(0, dp(Ui.H_CHIP), 0, 0, 1f));
         rr.addView(rotR, lp(0, dp(Ui.H_CHIP), 6, 0, 1f));
         secO.addView(rr, lp(MATCH, WRAP, 0, 6));
-        final TextView mhChip = optChip( "⇄  Specchio orizz."), mvChip = optChip( "⇅  Specchio vert.");
-        mhChip.setTextSize(13);
-        mvChip.setTextSize(13);
-        mhChip.setOnClickListener(v -> {
-            mh[0] = !mh[0];
+        final boolean[] syncSw = {false};
+        final Switch swH = switchRow(secO, "Specchio orizzontale", on -> {
+            mh[0] = on;
             upd[0].run();
-        });
-        mvChip.setOnClickListener(v -> {
-            mv[0] = !mv[0];
+        }, syncSw);
+        final Switch swV = switchRow(secO, "Specchio verticale", on -> {
+            mv[0] = on;
             upd[0].run();
-        });
-        LinearLayout mr = new LinearLayout(this);
-        mr.addView(mhChip, lp(0, dp(Ui.H_CHIP), 0, 0, 1f));
-        mr.addView(mvChip, lp(0, dp(Ui.H_CHIP), 6, 0, 1f));
-        secO.addView(mr, lp(MATCH, WRAP, 0, 6));
-        final TextView dirF = optChip( "▶  Normale"), dirB = optChip( "◀  Reverse");
-        dirF.setTextSize(13);
-        dirB.setTextSize(13);
-        dirF.setOnClickListener(v -> {
-            rev[0] = false;
+        }, syncSw);
+        final Switch swR = switchRow(secO, "Reverse (riproduzione al contrario)", on -> {
+            rev[0] = on;
             upd[0].run();
-        });
-        dirB.setOnClickListener(v -> {
-            rev[0] = true;
-            upd[0].run();
-        });
-        LinearLayout dr = new LinearLayout(this);
-        dr.addView(dirF, lp(0, dp(Ui.H_CHIP), 0, 0, 1f));
-        dr.addView(dirB, lp(0, dp(Ui.H_CHIP), 6, 0, 1f));
-        secO.addView(dr, lp(MATCH, WRAP, 0, 6));
+        }, syncSw);
         if (isImg) {
-            dr.setVisibility(View.GONE);    // reverse non ha senso su un'immagine ferma
+            ((View) swR.getParent()).setVisibility(View.GONE);    // reverse non ha senso su un'immagine ferma
         }
 
-        // ---- aspetto: griglia a due colonne, ogni voce con un pallino del colore
+        // ---- aspetto: una sola riga scorrevole di chip
         LinearLayout secA = section(body, "Aspetto");
         final TextView[] lc = new TextView[VideoComposer.LOOK_NAMES.length];
         final int[] dots = {0xFFFFFFFF, 0xFF9E9E9E, 0xFFB08455, 0xFF3F51B5, 0xFFFF4081, 0xFF42A5F5, 0xFFFFA726};
-        LinearLayout lrow = null;
+        final HorizontalScrollView lookScroll = new HorizontalScrollView(this);
+        lookScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout lrow = new LinearLayout(this);
+        lookScroll.addView(lrow, new ViewGroup.LayoutParams(WRAP, WRAP));
         for (int i = 0; i < lc.length; i++) {
             final int li = i;
             android.text.SpannableString ss = new android.text.SpannableString("●  " + VideoComposer.LOOK_NAMES[i]);
@@ -3094,21 +3116,15 @@ public class VideoEditorActivity extends Activity {
             lc[i] = optChip("");
             lc[i].setText(ss);
             lc[i].setTextSize(13);
+            lc[i].setPadding(dp(14), 0, dp(14), 0);
             lc[i].setOnClickListener(v -> {
                 look[0] = li;
                 upd[0].run();
             });
-            if (i % 2 == 0) {
-                lrow = new LinearLayout(this);
-                secA.addView(lrow, lp(MATCH, WRAP, 0, i == 0 ? 0 : 8));
-                lrow.addView(lc[i], lp(0, dp(Ui.H_CHIP), 0, 0, 1f));
-            } else {
-                lrow.addView(lc[i], lp(0, dp(Ui.H_CHIP), 8, 0, 1f));
-            }
+            lrow.addView(lc[i], lp(WRAP, dp(Ui.H_CHIP), i == 0 ? 0 : 6, 0));
         }
-        if (lc.length % 2 == 1) {
-            lrow.addView(new View(this), lp(0, dp(Ui.H_CHIP), 8, 0, 1f));
-        }
+        secA.addView(lookScroll, new LinearLayout.LayoutParams(MATCH, WRAP));
+        lookScroll.post(() -> lookScroll.scrollTo(Math.max(0, lc[look[0]].getLeft() - dp(40)), 0));
 
         // ---- esposizione
         LinearLayout secE = section(body, "Esposizione");
@@ -3140,8 +3156,6 @@ public class VideoEditorActivity extends Activity {
         expBar.setProgress(Math.round(expo[0] * 10) + 20);
         expText.setText(expLabel(expo[0]));
         secE.addView(expBar, new LinearLayout.LayoutParams(MATCH, WRAP));
-        secE.addView(text("Schiarisce o scurisce la clip. 0 = originale. Si combina con l'aspetto scelto sopra.", 11,
-                R.color.text_dim, false));
 
         // anteprima: fotogramma sotto il cursore se appartiene alla clip, altrimenti il primo della clip
         {
@@ -3453,17 +3467,17 @@ public class VideoEditorActivity extends Activity {
 
         upd[0] = () -> {
             speedText.setText(speedLabel(speed[0]) + (speed[0] < 1f ? "  rallentatore" : speed[0] > 1f ? "  accelerato" : "  normale"));
-            rotText.setText("Rotazione: " + (rot[0] * 90) + "° in senso orario");
             styleOpt(rotL, false);
             styleOpt(rotR, false);
             zoomBox.setFrameOrient(rot[0], mh[0], mv[0]);
-            styleOpt(dirF, !rev[0]);
-            styleOpt(dirB, rev[0]);
+            syncSw[0] = true;
+            swH.setChecked(mh[0]);
+            swV.setChecked(mv[0]);
+            swR.setChecked(rev[0]);
+            syncSw[0] = false;
             for (int i = 0; i < lc.length; i++) {
                 styleOpt(lc[i], look[0] == i);
             }
-            styleOpt(mhChip, mh[0]);
-            styleOpt(mvChip, mv[0]);
             volText.setText(vol[0] == 0f ? "Audio della clip: muto"
                     : "Volume dell'audio della clip: " + Math.round(vol[0] * 100) + "%");
             long oldB = sg.bodyUs();
