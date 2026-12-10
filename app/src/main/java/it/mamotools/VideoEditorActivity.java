@@ -2224,11 +2224,6 @@ public class VideoEditorActivity extends Activity {
         clipCards.clear();
         List<Long> joins = new ArrayList<>();
         long cum = 0;
-        if (pieces.size() > 1) {
-            TextView hint = text("Tieni premuta una clip per 2 secondi e trascinala per spostarla", 12,
-                    R.color.text_dim, false);
-            clipList.addView(hint, lp(MATCH, WRAP, 0, 6));
-        }
         for (int i = 0; i < pieces.size(); i++) {
             final int idx = i;
             final Piece pc = pieces.get(i);
@@ -2362,7 +2357,7 @@ public class VideoEditorActivity extends Activity {
                         downX = ev.getX();
                         downRawY = lastRawY = ev.getRawY();
                         armed = true;
-                        h.postDelayed(arm, 2000);
+                        h.postDelayed(arm, 550);
                     }
                     break;
                 case MotionEvent.ACTION_MOVE:
@@ -2390,6 +2385,20 @@ public class VideoEditorActivity extends Activity {
                     break;
             }
             return super.dispatchTouchEvent(ev);
+        }
+
+        private void buzz(int ms) {
+            try {
+                android.os.Vibrator v = (android.os.Vibrator) getContext().getSystemService(VIBRATOR_SERVICE);
+                if (v != null && v.hasVibrator()) {
+                    v.vibrate(android.os.VibrationEffect.createOneShot(ms,
+                            android.os.VibrationEffect.DEFAULT_AMPLITUDE));
+                    return;
+                }
+            } catch (Exception ignored) {
+            }
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS,
+                    android.view.HapticFeedbackConstants.FLAG_IGNORE_GLOBAL_SETTING);
         }
 
         private void disarm() {
@@ -2425,7 +2434,7 @@ public class VideoEditorActivity extends Activity {
             if (sv != null) {
                 scrollAtDown = sv.getScrollY();
             }
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            buzz(45);
             setBackground(outlined(C_CARD2, C_ACCENT));
             setScaleX(1.03f);
             setScaleY(1.03f);
@@ -2435,7 +2444,7 @@ public class VideoEditorActivity extends Activity {
                     o.setAlpha(0.75f);
                 }
             }
-            Toast.makeText(getContext(), "Clip selezionata: trascinala su un'altra clip", Toast.LENGTH_SHORT).show();
+            Toast.makeText(getContext(), "Clip selezionata: rilasciala prima della clip dove vuoi inserirla", Toast.LENGTH_SHORT).show();
             h.post(auto);
         }
 
@@ -2479,7 +2488,7 @@ public class VideoEditorActivity extends Activity {
                         o.setBackground(j == target ? outlined(0xFF2F3A47, C_ACCENT) : round(C_CARD2, 12));
                     }
                 }
-                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                buzz(15);
             }
         }
 
@@ -2489,8 +2498,10 @@ public class VideoEditorActivity extends Activity {
             dragActive = false;
             final int from = idx, to = target;
             resetClipStyles();
-            if (drop && from != to) {
-                moveClip(from, to);
+            // inserimento PRIMA della clip su cui si rilascia: le successive scorrono in avanti
+            int dest = from < to ? to - 1 : to;
+            if (drop && dest != from) {
+                moveClip(from, dest);
             }
         }
     }
