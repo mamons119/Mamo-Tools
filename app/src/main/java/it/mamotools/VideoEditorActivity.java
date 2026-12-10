@@ -2035,11 +2035,16 @@ public class VideoEditorActivity extends Activity {
 
     /** Come remapScale, con una funzione qualsiasi che porta un istante vecchio (us) in quello nuovo. */
     private void remapMapped(java.util.function.LongUnaryOperator m) {
+        remapMapped(m, m);
+    }
+
+    /** mE e' usato per gli istanti di fine (un tratto che finisce dove finisce una clip resta con quella clip). */
+    private void remapMapped(java.util.function.LongUnaryOperator m, java.util.function.LongUnaryOperator mE) {
         long oldDur = durMs;
         List<long[]> nc = new ArrayList<>();
         for (long[] c : cuts) {
             long x = m.applyAsLong(c[0] * 1000) / 1000;
-            long y = m.applyAsLong(c[1] * 1000) / 1000;
+            long y = mE.applyAsLong(c[1] * 1000) / 1000;
             if (y > x) {
                 nc.add(new long[]{x, y});
             }
@@ -2050,7 +2055,7 @@ public class VideoEditorActivity extends Activity {
             markA = m.applyAsLong(markA * 1000) / 1000;
         }
         if (markB >= 0) {
-            markB = m.applyAsLong(markB * 1000) / 1000;
+            markB = mE.applyAsLong(markB * 1000) / 1000;
         }
         if (markA >= 0 && markB >= 0 && markB <= markA) {
             markA = markB = -1;
@@ -2059,7 +2064,7 @@ public class VideoEditorActivity extends Activity {
         for (VideoFx.Item it : fxItems) {
             boolean toEnd = it.endUs >= oldDur * 1000;
             long x = m.applyAsLong(it.startUs);
-            long y = m.applyAsLong(it.endUs);
+            long y = mE.applyAsLong(it.endUs);
             if (toEnd) {
                 y = newDur * 1000 + 1000;
             } else if (y - x < 100000 && it.endUs - it.startUs >= 100000) {
@@ -2216,8 +2221,14 @@ public class VideoEditorActivity extends Activity {
             return;
         }
         clipList.removeAllViews();
+        clipCards.clear();
         List<Long> joins = new ArrayList<>();
         long cum = 0;
+        if (pieces.size() > 1) {
+            TextView hint = text("Tieni premuta una clip per 2 secondi e trascinala per spostarla", 12,
+                    R.color.text_dim, false);
+            clipList.addView(hint, lp(MATCH, WRAP, 0, 6));
+        }
         for (int i = 0; i < pieces.size(); i++) {
             final int idx = i;
             final Piece pc = pieces.get(i);
@@ -2279,8 +2290,10 @@ public class VideoEditorActivity extends Activity {
                 }
                 updateTexts();
             });
-            LinearLayout cardc = new LinearLayout(this);
+            DragCard cardc = new DragCard(this, idx);
+            clipCards.add(cardc);
             cardc.setOrientation(LinearLayout.VERTICAL);
+            cardc.setClickable(true);
             cardc.setBackground(round(C_CARD2, 12));
             row.setBackground(null);
             cardc.addView(row, new LinearLayout.LayoutParams(MATCH, WRAP));
@@ -2293,6 +2306,266 @@ public class VideoEditorActivity extends Activity {
             cum += len;
         }
         timeline.setJoins(joins);
+    }
+
+    // ---- spostamento delle clip con pressione prolungata + trascinamento ----
+    private final List<DragCard> clipCards = new ArrayList<>();
+    private boolean dragActive = false;
+
+    private GradientDrawable outlined(int fill, int stroke) {
+        GradientDrawable g = round(fill, 12);
+        g.setStroke(dp(2), stroke);
+        return g;
+    }
+
+    private void resetClipStyles() {
+        for (DragCard c : clipCards) {
+            c.setBackground(round(C_CARD2, 12));
+            c.setScaleX(1f);
+            c.setScaleY(1f);
+            c.setTranslationY(0f);
+            c.setTranslationZ(0f);
+            c.setAlpha(1f);
+        }
+    }
+
+    /** Scheda di una clip: dopo 2 s di pressione la seleziona e permette di trascinarla su un'altra posizione. */
+    private final class DragCard extends LinearLayout {
+        final int idx;
+        float downX, downRawY, lastRawY;
+        boolean armed, active;
+        int scrollAtDown, target;
+        ScrollView sv;
+        final Handler h = new Handler(Looper.getMainLooper());
+        final Runnable arm = this::startDrag;
+        final Runnable auto = new Runnable() {
+            @Override
+            public void run() {
+                if (!active) {
+                    return;
+                }
+                autoScroll();
+                h.postDelayed(this, 16);
+            }
+        };
+
+        DragCard(android.content.Context c, int idx) {
+            super(c);
+            this.idx = idx;
+        }
+
+        @Override
+        public boolean dispatchTouchEvent(MotionEvent ev) {
+            switch (ev.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    if (!busy && !dragActive && pieces.size() > 1) {
+                        downX = ev.getX();
+                        downRawY = lastRawY = ev.getRawY();
+                        armed = true;
+                        h.postDelayed(arm, 2000);
+                    }
+                    break;
+                case MotionEvent.ACTION_MOVE:
+                    if (active) {
+                        lastRawY = ev.getRawY();
+                        updateDrag();
+                        return true;
+                    }
+                    if (armed) {
+                        float slop = android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                        if (Math.abs(ev.getRawY() - downRawY) > slop || Math.abs(ev.getX() - downX) > slop) {
+                            disarm();
+                        }
+                    }
+                    break;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (active) {
+                        finishDrag(ev.getActionMasked() == MotionEvent.ACTION_UP);
+                        return true;
+                    }
+                    disarm();
+                    break;
+                default:
+                    break;
+            }
+            return super.dispatchTouchEvent(ev);
+        }
+
+        private void disarm() {
+            armed = false;
+            h.removeCallbacks(arm);
+        }
+
+        private void startDrag() {
+            if (!armed || busy) {
+                return;
+            }
+            armed = false;
+            active = true;
+            dragActive = true;
+            target = idx;
+            // i figli (pulsanti, riga) non devono ricevere il click del rilascio
+            long now = android.os.SystemClock.uptimeMillis();
+            MotionEvent c = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, downX, 0f, 0);
+            super.dispatchTouchEvent(c);
+            c.recycle();
+            android.view.ViewParent p = getParent();
+            while (p instanceof ViewGroup) {
+                ((ViewGroup) p).setClipChildren(false);
+                if (p instanceof ScrollView) {
+                    sv = (ScrollView) p;
+                    break;
+                }
+                p = p.getParent();
+            }
+            if (getParent() != null) {
+                getParent().requestDisallowInterceptTouchEvent(true);
+            }
+            if (sv != null) {
+                scrollAtDown = sv.getScrollY();
+            }
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            setBackground(outlined(C_CARD2, C_ACCENT));
+            setScaleX(1.03f);
+            setScaleY(1.03f);
+            setTranslationZ(dp(12));
+            for (DragCard o : clipCards) {
+                if (o != this) {
+                    o.setAlpha(0.75f);
+                }
+            }
+            Toast.makeText(getContext(), "Clip selezionata: trascinala su un'altra clip", Toast.LENGTH_SHORT).show();
+            h.post(auto);
+        }
+
+        private void autoScroll() {
+            if (sv != null) {
+                int[] loc = new int[2];
+                sv.getLocationOnScreen(loc);
+                int top = loc[1], bottom = loc[1] + sv.getHeight(), edge = dp(90);
+                int step = 0;
+                if (lastRawY < top + edge) {
+                    step = -(int) (dp(16) * Math.min(1f, (top + edge - lastRawY) / edge));
+                } else if (lastRawY > bottom - edge) {
+                    step = (int) (dp(16) * Math.min(1f, (lastRawY - (bottom - edge)) / edge));
+                }
+                if (step != 0) {
+                    sv.scrollBy(0, step);
+                }
+            }
+            updateDrag();
+        }
+
+        private void updateDrag() {
+            float dy = lastRawY - downRawY + (sv != null ? sv.getScrollY() - scrollAtDown : 0);
+            setTranslationY(dy);
+            float mid = getTop() + getHeight() / 2f + dy;
+            int best = idx;
+            float bd = Float.MAX_VALUE;
+            for (int j = 0; j < clipCards.size(); j++) {
+                DragCard o = clipCards.get(j);
+                float d = Math.abs(o.getTop() + o.getHeight() / 2f - mid);
+                if (d < bd) {
+                    bd = d;
+                    best = j;
+                }
+            }
+            if (best != target) {
+                target = best;
+                for (int j = 0; j < clipCards.size(); j++) {
+                    DragCard o = clipCards.get(j);
+                    if (o != this) {
+                        o.setBackground(j == target ? outlined(0xFF2F3A47, C_ACCENT) : round(C_CARD2, 12));
+                    }
+                }
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            }
+        }
+
+        private void finishDrag(boolean drop) {
+            active = false;
+            h.removeCallbacks(auto);
+            dragActive = false;
+            final int from = idx, to = target;
+            resetClipStyles();
+            if (drop && from != to) {
+                moveClip(from, to);
+            }
+        }
+    }
+
+    /** Sposta la clip from nella posizione to. Le transizioni restano sulle giunzioni (nessuna va persa),
+     *  mentre tagli, marcatori, testi ed effetti seguono la clip a cui appartengono. */
+    private void moveClip(int from, int to) {
+        if (busy || from == to || from < 0 || to < 0 || from >= pieces.size() || to >= pieces.size()) {
+            return;
+        }
+        Snap sn = snap();
+        final int n = pieces.size();
+        List<Piece> old = new ArrayList<>(pieces);
+        final long[] os = new long[n], ol = new long[n];
+        int[] ty = new int[n];
+        long[] tu = new long[n];
+        float[][] tpp = new float[n][];
+        long c = 0;
+        for (int i = 0; i < n; i++) {
+            VideoComposer.Seg s = old.get(i).s;
+            ol[i] = VideoComposer.lengthUs(s, i == 0);
+            os[i] = c;
+            c += ol[i];
+            ty[i] = s.trans;
+            tu[i] = s.transUs;
+            tpp[i] = s.tp == null ? new float[4] : s.tp.clone();
+        }
+        final long oldTotal = c;
+        Piece mv = pieces.remove(from);
+        pieces.add(to, mv);
+        for (int j = 0; j < n; j++) {
+            VideoComposer.Seg s = pieces.get(j).s;
+            if (j == 0) {
+                s.trans = 0;
+                s.transUs = 0;
+                s.tp = new float[4];
+            } else {
+                s.trans = ty[j];
+                s.transUs = tu[j];
+                s.tp = tpp[j].clone();
+            }
+        }
+        final long[] ns = new long[n], nl = new long[n];
+        c = 0;
+        for (int j = 0; j < n; j++) {
+            nl[j] = VideoComposer.lengthUs(pieces.get(j).s, j == 0);
+            ns[j] = c;
+            c += nl[j];
+        }
+        final long newTotal = c;
+        final int[] ni = new int[n];
+        for (int i = 0; i < n; i++) {
+            ni[i] = i == from ? to : (from < to && i > from && i <= to) ? i - 1
+                    : (from > to && i >= to && i < from) ? i + 1 : i;
+        }
+        java.util.function.LongBinaryOperator map = (x, isEnd) -> {
+            if (x < 0) {
+                return x;
+            }
+            if (x > oldTotal || (x == oldTotal && isEnd == 0)) {
+                return newTotal + (x - oldTotal);
+            }
+            for (int i = 0; i < n; i++) {
+                boolean in = isEnd == 1 ? (x > os[i] && x <= os[i] + ol[i]) : (x >= os[i] && x < os[i] + ol[i]);
+                if (in || (i == 0 && isEnd == 1 && x == 0)) {
+                    int k = ni[i];
+                    long off = x - os[i];
+                    long r = ol[i] > 0 ? off * nl[k] / ol[i] : 0;
+                    return ns[k] + r;
+                }
+            }
+            return x;
+        };
+        remapMapped(x -> map.applyAsLong(x, 0), x -> map.applyAsLong(x, 1));
+        rebuild(ns[to] / 1000, sn);
     }
 
     /** Popup con le informazioni del file di una clip, in forma di tabella. */
