@@ -410,6 +410,7 @@ public class VideoEditorActivity extends Activity {
                 o.setRoundRect(0, 0, v.getWidth(), v.getHeight(), dp(10));
             }
         });
+        timeline.onPos = () -> updateCurrentClip(false);
         timeline.setOnSeek(ms -> {
             seekExact(ms);
             updateTexts();
@@ -2243,6 +2244,10 @@ public class VideoEditorActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setBackground(round(C_CARD2, 12));
             row.setPadding(dp(12), dp(8), dp(4), dp(8));
+            View curBar = new View(this);
+            curBar.setBackground(round(C_ACCENT, 2));
+            curBar.setVisibility(View.INVISIBLE);
+            row.addView(curBar, lp(dp(4), dp(30), 0, 0));
             TextView ic = text(pc.isImage() ? "🖼" : "🎞", 18, R.color.accent, true);
             ic.setGravity(Gravity.CENTER);
             row.addView(ic, new LinearLayout.LayoutParams(dp(30), WRAP));
@@ -2284,6 +2289,7 @@ public class VideoEditorActivity extends Activity {
             });
             DragCard cardc = new DragCard(this, idx);
             clipCards.add(cardc);
+            cardc.bar = curBar;
             cardc.setOrientation(LinearLayout.VERTICAL);
             cardc.setClickable(true);
             cardc.setBackground(round(C_CARD2, 12));
@@ -2298,6 +2304,43 @@ public class VideoEditorActivity extends Activity {
             cum += len;
         }
         timeline.setJoins(joins);
+        updateCurrentClip(true);
+    }
+
+    private static final int C_CUR = 0xFF22404A;
+    private int curClip = -1;
+
+    private GradientDrawable clipBg(int j) {
+        return round(j == curClip ? C_CUR : C_CARD2, 12);
+    }
+
+    /** Segna nell'elenco la clip su cui si trova il cursore (barretta ciano + sfondo appena colorato). */
+    private void updateCurrentClip(boolean force) {
+        if (timeline == null || clipCards.isEmpty() || pieces.isEmpty()) {
+            return;
+        }
+        long pos = timeline.pos * 1000, cum = 0;
+        int cur = 0;
+        for (int i = 0; i < pieces.size(); i++) {
+            if (pos >= cum) {
+                cur = i;
+            }
+            cum += VideoComposer.lengthUs(pieces.get(i).s, i == 0);
+        }
+        if (cur == curClip && !force) {
+            return;
+        }
+        curClip = cur;
+        if (dragActive) {
+            return;
+        }
+        for (int j = 0; j < clipCards.size(); j++) {
+            DragCard c = clipCards.get(j);
+            c.setBackground(clipBg(j));
+            if (c.bar != null) {
+                c.bar.setVisibility(j == cur ? View.VISIBLE : View.INVISIBLE);
+            }
+        }
     }
 
     // ---- spostamento delle clip con pressione prolungata + trascinamento ----
@@ -2311,8 +2354,9 @@ public class VideoEditorActivity extends Activity {
     }
 
     private void resetClipStyles() {
-        for (DragCard c : clipCards) {
-            c.setBackground(round(C_CARD2, 12));
+        for (int j = 0; j < clipCards.size(); j++) {
+            DragCard c = clipCards.get(j);
+            c.setBackground(clipBg(j));
             c.setScaleX(1f);
             c.setScaleY(1f);
             c.setTranslationY(0f);
@@ -2324,6 +2368,7 @@ public class VideoEditorActivity extends Activity {
     /** Scheda di una clip: dopo 2 s di pressione la seleziona e permette di trascinarla su un'altra posizione. */
     private final class DragCard extends LinearLayout {
         final int idx;
+        View bar;
         float downX, downRawY, lastRawY;
         boolean armed, active;
         int scrollAtDown, target;
@@ -2482,7 +2527,7 @@ public class VideoEditorActivity extends Activity {
                 for (int j = 0; j < clipCards.size(); j++) {
                     DragCard o = clipCards.get(j);
                     if (o != this) {
-                        o.setBackground(j == target ? outlined(0xFF2F3A47, C_ACCENT) : round(C_CARD2, 12));
+                        o.setBackground(j == target ? outlined(0xFF2F3A47, C_ACCENT) : clipBg(j));
                     }
                 }
                 buzz(15);
@@ -6016,6 +6061,8 @@ public class VideoEditorActivity extends Activity {
             setBackgroundColor(0xFF1A1D24);
         }
 
+        Runnable onPos;
+
         void setOnSeek(SeekListener l) {
             listener = l;
         }
@@ -6028,6 +6075,9 @@ public class VideoEditorActivity extends Activity {
         void setPos(long p) {
             pos = Math.max(0, Math.min(dur, p));
             invalidate();
+            if (onPos != null) {
+                onPos.run();
+            }
         }
 
         List<VideoFx.Item> fxMarks = new ArrayList<>();
